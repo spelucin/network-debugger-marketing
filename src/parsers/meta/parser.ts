@@ -83,10 +83,16 @@ export const MetaParser: MarketingParser = {
   canParse(request: RawRequest): boolean {
     const url = safeUrl(request.url);
     if (!url) return false;
-    // The pixel fires both /tr and /tr/ (and /tr?…, whose pathname is /tr) —
-    // requiring the trailing slash missed most real traffic.
-    if (isFacebookHost(url.hostname) && (url.pathname === "/tr" || url.pathname === "/tr/")) {
-      return true;
+    const path = url.pathname;
+    if (isFacebookHost(url.hostname)) {
+      // The pixel fires both /tr and /tr/ (and /tr?…, whose pathname is /tr) —
+      // requiring the trailing slash missed most real traffic.
+      if (path === "/tr" || path === "/tr/") return true;
+      // Pixel/SDK lifecycle loads on connect.facebook.net, which the resource
+      // feed now delivers as captured requests.
+      if (/\/signals\/config\/\d+/i.test(path)) return true;
+      if (/\/signals\/plugins\/(?:inferredEvents|identity)\.js/i.test(path)) return true;
+      if (/\/fbevents\.js$/i.test(path)) return true;
     }
     if (url.hostname === "graph.facebook.com" && /^\/(?:v\d+\.\d+\/)?\d+\/events/.test(url.pathname)) {
       return true;
@@ -96,6 +102,23 @@ export const MetaParser: MarketingParser = {
 
   parse(request: RawRequest): DecodedEvent {
     const url = safeUrl(request.url);
+    // --- SDK / loader lifecycle loads (resource feed captures) ---------------
+    // Loader scripts and pixel config calls carry no event payload, so they
+    // decode to their own row kinds instead of "/tr" style events.
+    if (url) {
+      if (/\/signals\/config\/\d+/i.test(url.pathname)) {
+        return parseConfig(url);
+      }
+      if (/\/signals\/plugins\/inferredEvents\.js/i.test(url.pathname)) {
+        return parseScriptLoad(url, "inferredEvents");
+      }
+      if (/\/signals\/plugins\/identity\.js/i.test(url.pathname)) {
+        return parseScriptLoad(url, "identity");
+      }
+      if (/\/fbevents\.js$/i.test(url.pathname)) {
+        return parseScriptLoad(url, "sdk");
+      }
+    }
     // fbevents sends most pixel params as a form-encoded POST body; the
     // query string carries only a subset. Merge both — query wins.
     const bodyParams =
@@ -186,6 +209,61 @@ export const MetaParser: MarketingParser = {
     };
   },
 };
+
+/** Meta Pixel SDK: `connect.facebook.net/signals/config/<pixelId>`. */
+function parseConfig(url: URL): DecodedEvent {
+  const pixelMatch = url.pathname.match(/\/signals\/config\/(\d+)/i);
+  const q = url.searchParams;
+
+  const context: Parameter[] = [];
+  for (const key of ["r", "domain", "v"]) {
+    const value = q.get(key);
+    if (value) context.push(makeParam("meta", key, value, "context"));
+  }
+
+  return {
+    platform: "meta",
+    eventName: "config",
+    standardParameters: [],
+    customParameters: [],
+    contextParameters: context,
+    meta: {
+      pixelId: pixelMatch?.[1],
+      version: stringValue(q.get("v") ?? undefined),
+      protocol: "Meta Pixel SDK config",
+    },
+  };
+}
+
+/** Loader scripts bundled with the SDK (fbevents.js, plugin JS). */
+function parseScriptLoad(url: URL, kind: "sdk" | "inferredEvents" | "identity"): DecodedEvent {
+  const EVENT_NAMES: Record<typeof kind, string> = {
+    sdk: "SDK Load",
+    inferredEvents: "inferred events",
+    identity: "identity",
+  };
+  const PROTOCOLS: Record<typeof kind, string> = {
+    sdk: "Meta Pixel SDK loader (fbevents.js)",
+    inferredEvents: "Meta Pixel plugin (inferred events)",
+    identity: "Meta Pixel plugin (identity)",
+  };
+
+  const v = url.searchParams.get("v");
+  const context: Parameter[] = [];
+  if (v) context.push(makeParam("meta", "v", v, "context"));
+
+  return {
+    platform: "meta",
+    eventName: EVENT_NAMES[kind],
+    standardParameters: [],
+    customParameters: [],
+    contextParameters: context,
+    meta: {
+      version: v ?? undefined,
+      protocol: PROTOCOLS[kind],
+    },
+  };
+}
 
 function parseServerSide(request: RawRequest): DecodedEvent {
   const body = isPlainObject(request.body) ? request.body : {};

@@ -11,29 +11,14 @@
 // isolated-world relay via window.postMessage.
 import { classifyBeacon, looksTracked } from "../shared/trackers";
 import { identifySdkScript } from "../shared/detection/script-loads";
+import { bodyToString } from "../shared/body-text";
+import type { MainWorldResource } from "../shared/messages";
 
 (() => {
   const TOKEN = "nd-mainworld";
   const w = window as typeof window & { __ndMainWorldInstalled?: boolean };
   if (w.__ndMainWorldInstalled) return;
   w.__ndMainWorldInstalled = true;
-
-  const MAX_BODY_CHARS = 256 * 1024;
-
-  function bodyToString(body: unknown): string | undefined {
-    try {
-      if (typeof body === "string") {
-        return body.length <= MAX_BODY_CHARS ? body : undefined;
-      }
-      if (body instanceof URLSearchParams) {
-        const text = body.toString();
-        return text.length <= MAX_BODY_CHARS ? text : undefined;
-      }
-    } catch {
-      // Never let capture break the page's requests.
-    }
-    return undefined;
-  }
 
   function report(
     kind: "fetch" | "xhr" | "beacon",
@@ -124,7 +109,7 @@ import { identifySdkScript } from "../shared/detection/script-loads";
   // webRequest plane cannot see (see header note). Only tracker-matching
   // URLs are posted, batched to keep messaging cheap.
   if (typeof PerformanceObserver !== "undefined") {
-    let pending: string[] = [];
+    let pending: MainWorldResource[] = [];
     let flushTimer: number | undefined;
 
     const flush = () => {
@@ -133,17 +118,17 @@ import { identifySdkScript } from "../shared/detection/script-loads";
         flushTimer = undefined;
       }
       if (pending.length === 0) return;
-      const urls = pending;
+      const resources = pending;
       pending = [];
       try {
-        window.postMessage({ source: TOKEN, kind: "resources", urls }, "*");
+        window.postMessage({ source: TOKEN, kind: "resources", resources }, "*");
       } catch {
         // A failed observation must not affect the page.
       }
     };
 
-    const queue = (url: string) => {
-      pending.push(url);
+    const queue = (url: string, type: string | undefined) => {
+      pending.push({ url, ...(type ? { type } : {}) });
       if (pending.length >= 50) {
         flush();
       } else if (flushTimer === undefined) {
@@ -166,7 +151,7 @@ import { identifySdkScript } from "../shared/detection/script-loads";
             ) {
               continue;
             }
-            queue(url);
+            queue(url, entry.initiatorType);
           }
         } catch {
           // Ignore.

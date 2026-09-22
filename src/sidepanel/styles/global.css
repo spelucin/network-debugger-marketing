@@ -422,10 +422,21 @@ select {
   flex-shrink: 0;
 }
 
-.status-pill-count {
-  padding-left: 4px;
-  border-left: 1px solid color-mix(in srgb, currentColor 30%, transparent);
-  font-weight: 600;
+.status-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--text-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .status-pill-caret {

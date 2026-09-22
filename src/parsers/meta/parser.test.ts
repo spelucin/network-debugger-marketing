@@ -32,6 +32,44 @@ describe("MetaParser.canParse", () => {
     expect(MetaParser.canParse(r)).toBe(true);
   });
 
+  it("accepts CAPI events without a version segment", () => {
+    expect(
+      MetaParser.canParse(
+        rawRequest("https://graph.facebook.com/123456789/events", {
+          method: "POST",
+          body: { data: [] },
+        })
+      )
+    ).toBe(true);
+  });
+
+  it("accepts the pixel SDK config endpoint", () => {
+    expect(
+      MetaParser.canParse(
+        rawRequest("https://connect.facebook.net/signals/config/123456789?v=2.9.145")
+      )
+    ).toBe(true);
+  });
+
+  it("accepts SDK loader and plugin scripts", () => {
+    expect(
+      MetaParser.canParse(rawRequest("https://connect.facebook.net/en_US/fbevents.js"))
+    ).toBe(true);
+    expect(
+      MetaParser.canParse(rawRequest("https://connect.facebook.net/en_GB/fbevents.js"))
+    ).toBe(true);
+    expect(
+      MetaParser.canParse(
+        rawRequest("https://connect.facebook.net/signals/plugins/inferredEvents.js")
+      )
+    ).toBe(true);
+    expect(
+      MetaParser.canParse(
+        rawRequest("https://connect.facebook.net/signals/plugins/identity.js")
+      )
+    ).toBe(true);
+  });
+
   it("rejects non-facebook hosts", () => {
     const r = rawRequest("https://example.com/tr/?id=123&ev=PageView", {
       queryParams: queryParams("id=123&ev=PageView"),
@@ -129,6 +167,57 @@ describe("MetaParser.parse — client-side /tr/", () => {
       queryParams: queryParams("id=222&ev=PageView"),
     });
     expect(MetaParser.parse(r).meta.pixelId).toBe("222");
+  });
+});
+
+describe("MetaParser.parse — SDK lifecycle loads", () => {
+  it("decodes the pixel config call with pixelId + version", () => {
+    const r = rawRequest(
+      "https://connect.facebook.net/signals/config/123456789?v=2.9.145&r=https%3A%2F%2Fshop.com&domain=shop.com",
+      { queryParams: queryParams("v=2.9.145&r=https%3A%2F%2Fshop.com&domain=shop.com") }
+    );
+    const d = MetaParser.parse(r);
+
+    expect(d.eventName).toBe("config");
+    expect(d.meta.pixelId).toBe("123456789");
+    expect(d.meta.version).toBe("2.9.145");
+    expect(d.meta.protocol).toBe("Meta Pixel SDK config");
+    const keys = d.contextParameters.map((p) => p.key);
+    expect(keys).toEqual(expect.arrayContaining(["r", "domain", "v"]));
+    expect(d.contextParameters.find((p) => p.key === "domain")!.value).toBe("shop.com");
+  });
+
+  it("decodes the SDK loader as an SDK Load row", () => {
+    const r = rawRequest("https://connect.facebook.net/en_US/fbevents.js?v=2.9.145");
+    const d = MetaParser.parse(r);
+
+    expect(d.eventName).toBe("SDK Load");
+    expect(d.meta.version).toBe("2.9.145");
+    expect(d.meta.pixelId).toBeUndefined();
+    expect(d.meta.protocol).toBe("Meta Pixel SDK loader (fbevents.js)");
+  });
+
+  it("decodes plugin scripts as their nominal rows", () => {
+    const inferred = MetaParser.parse(
+      rawRequest("https://connect.facebook.net/signals/plugins/inferredEvents.js")
+    );
+    expect(inferred.eventName).toBe("inferred events");
+    expect(inferred.meta.protocol).toContain("inferred events");
+
+    const identity = MetaParser.parse(
+      rawRequest("https://connect.facebook.net/signals/plugins/identity.js")
+    );
+    expect(identity.eventName).toBe("identity");
+    expect(identity.meta.protocol).toContain("identity");
+  });
+
+  it("leaves region variants on /tr untouched", () => {
+    const qs = "id=123456789&ev=PageView";
+    const d = MetaParser.parse(
+      rawRequest(`https://www.facebook.com/tr?${qs}`, { queryParams: queryParams(qs) })
+    );
+    expect(d.eventName).toBe("PageView");
+    expect(d.meta.protocol).toBe("Meta Pixel /tr");
   });
 });
 

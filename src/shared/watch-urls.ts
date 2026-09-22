@@ -33,9 +33,13 @@ export const WATCH_URLS: ReadonlyArray<string> = [
 
   // ── Meta Pixel ─────────────────────────────────────────────────────────────
   "*://*.facebook.com/tr*",
-  "*://*.facebook.net/tr*",
+  // fbevents.js + signals/config + signals/plugins are served off
+  // *.facebook.net — observe the whole host (already granted in the manifest).
+  "*://*.facebook.net/*",
   "*://connect.facebook.net/*",
   "*://connect.facebook.com/*",
+  // Conversions API (graph.facebook.com/<version>/<pixelId>/events)
+  "*://graph.facebook.com/*",
 
   // ── TikTok Pixel ───────────────────────────────────────────────────────────
   "*://analytics.tiktok.com/*",

@@ -12,18 +12,22 @@ window.addEventListener("message", (event) => {
         method?: string;
         url?: string;
         bodyText?: string;
-        urls?: unknown;
+        resources?: unknown;
       }
     | undefined;
   if (!data || data.source !== TOKEN) return;
 
-  if (data.kind === "resources" && Array.isArray(data.urls)) {
-    const urls = data.urls
-      .filter((u): u is string => typeof u === "string")
+  if (data.kind === "resources" && Array.isArray(data.resources)) {
+    const resources = (data.resources as Array<{ url?: unknown; type?: unknown }>)
+      .filter((r): r is { url: string; type?: string } => typeof r?.url === "string")
+      .map((r) => ({
+        url: r.url,
+        ...(typeof r.type === "string" && r.type ? { type: r.type } : {}),
+      }))
       .slice(0, 500);
-    if (urls.length === 0) return;
+    if (resources.length === 0) return;
     void chrome.runtime
-      .sendMessage({ type: "mainworld-resources", urls })
+      .sendMessage({ type: "mainworld-resources", resources })
       .catch(() => undefined);
     return;
   }

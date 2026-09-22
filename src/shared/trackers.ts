@@ -82,8 +82,14 @@ const BEACON_RULES: ReadonlyArray<BeaconRule> = [
   // ── Meta Pixel ────────────────────────────────────────────────────────────
   { platform: "meta", hostSuffix: "facebook.com", pathPrefixes: ["/tr", "/fr/"] },
   { platform: "meta", hostSuffix: "facebook.net", pathPrefixes: ["/tr", "/signals"] },
-  { platform: "meta", hostSuffix: "connect.facebook.net", pathPrefixes: ["/signals"] },
+  // connect.facebook.net serves the Pixel SDK loader (fbevents.js), the pixel
+  // config (signals/config/<id>) and the signals plugins — all Meta, so the
+  // host alone is enough (the loader URL carries no pixel id).
+  { platform: "meta", hostSuffix: "connect.facebook.net" },
   { platform: "meta", hostSuffix: "connect.facebook.com", pathPrefixes: ["/signals"] },
+  // Conversions API: graph.facebook.com/<version>/<pixelId>/events — few sites
+  // hit the rest of the Graph API, so a host-only rule is safe.
+  { platform: "meta", hostSuffix: "graph.facebook.com" },
 
   // ── TikTok Pixel ──────────────────────────────────────────────────────────
   {

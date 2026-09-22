@@ -112,9 +112,6 @@ export function Header({
           >
             <span className="status-pill-dot" />
             {status.label}
-            <span className="status-pill-count num">
-              {count}
-            </span>
             <ChevronDown size={10} className="status-pill-caret" />
           </button>
 
@@ -157,6 +154,10 @@ export function Header({
             </>
           )}
         </div>
+
+        <span className="status-count num" title={`${count} request${count === 1 ? "" : "s"} captured`}>
+          {count}
+        </span>
       </div>
 
       <div className="header-actions">

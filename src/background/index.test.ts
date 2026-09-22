@@ -215,6 +215,66 @@ describe("background self-test", () => {
   });
 });
 
+describe("toolbar badge", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    setBadgeText.mockClear();
+    setBadgeBackgroundColor.mockClear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function sendResources(
+    resources: Array<{ url: string; type?: string }>
+  ): Promise<unknown> {
+    return new Promise((resolve) => {
+      listeners["message"]!(
+        { type: "mainworld-resources", resources },
+        { tab: { id: 7 } },
+        resolve
+      );
+    });
+  }
+
+  it("converges to the true total instead of freezing on a burst's first count", async () => {
+    vi.useFakeTimers();
+    await import("./index");
+    flushStorage();
+
+    // A page-load burst: three captures land within one 400ms window.
+    await sendResources([
+      { url: "https://connect.facebook.net/en_US/fbevents.js", type: "script" },
+      {
+        url: "https://connect.facebook.net/signals/config/123456789?v=2.9.145",
+        type: "script",
+      },
+      { url: "https://www.clarity.ms/tag/proj42", type: "script" },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(400);
+    // Every scheduleBadge call coalesced; the final, largest count won.
+    expect(setBadgeText).toHaveBeenCalledWith({ text: "3" });
+  });
+
+  it("clears the badge when the list is emptied", async () => {
+    vi.useFakeTimers();
+    await import("./index");
+    flushStorage();
+
+    await sendResources([
+      { url: "https://connect.facebook.net/en_US/fbevents.js", type: "script" },
+    ]);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(setBadgeText).toHaveBeenCalledWith({ text: "1" });
+
+    listeners["message"]!({ type: "clear-capture" }, {}, () => undefined);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(setBadgeText).toHaveBeenCalledWith({ text: "" });
+  });
+});
+
 describe("main-world ingestion", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -361,7 +421,9 @@ describe("observation plane (capture stats)", () => {
     const res = await getStats();
     expect(res.ok).toBe(true);
     expect(res.stats?.perf.observed).toBe(3);
-    expect(res.stats?.perf.matched).toBe(1);
+    // GA + the Meta SDK loader (which classifies via the connect.facebook.net
+    // host rule); cdn.example.com stays unmatched.
+    expect(res.stats?.perf.matched).toBe(2);
     const ga = res.stats?.platforms.find((p) => p.platform === "ga4");
     expect(ga?.hits).toBe(1);
     const meta = res.stats?.platforms.find((p) => p.platform === "meta");
@@ -391,11 +453,11 @@ describe("observation plane (capture stats)", () => {
     await getSnapshot(); // ensure init (and listener wiring) has settled
 
     const sendResources = (
-      urls: string[],
+      urls: Array<{ url: string; type?: string }>,
       sender: Record<string, unknown>
     ): void => {
       listeners["message"]!(
-        { type: "mainworld-resources", urls },
+        { type: "mainworld-resources", resources: urls },
         sender,
         () => undefined
       );
@@ -403,17 +465,18 @@ describe("observation plane (capture stats)", () => {
 
     sendResources(
       [
-        "https://www.google-analytics.com/g/collect?v=2&tid=G-FEED1",
-        "https://connect.facebook.net/en_US/fbevents.js",
-        "https://www.clarity.ms/tag/feedproj",
-        "https://cdn.example.com/app.bundle.js", // unrelated — filtered upstream
+        { url: "https://www.google-analytics.com/g/collect?v=2&tid=G-FEED1" },
+        // SDK loader now classifies as meta via the host rule.
+        { url: "https://connect.facebook.net/en_US/fbevents.js", type: "script" },
+        { url: "https://www.clarity.ms/tag/feedproj", type: "script" },
+        { url: "https://cdn.example.com/app.bundle.js" }, // unrelated — filtered upstream
       ].slice(0, 3),
       { tab: { id: 7 } }
     );
 
     const res = await getStats();
     expect(res.stats?.perf.observed).toBe(3);
-    expect(res.stats?.perf.matched).toBe(2); // GA + Clarity; fbevents is loader-only
+    expect(res.stats?.perf.matched).toBe(3); // GA + Meta + Clarity all match
     const ga = res.stats?.platforms.find((p) => p.platform === "ga4");
     expect(ga?.hits).toBe(1);
     const meta = res.stats?.platforms.find((p) => p.platform === "meta");
@@ -421,15 +484,110 @@ describe("observation plane (capture stats)", () => {
 
     // Duplicate sightings (SPA re-runs, relay retries) must not double-count.
     sendResources(
-      ["https://www.google-analytics.com/g/collect?v=2&tid=G-FEED1"],
+      [{ url: "https://www.google-analytics.com/g/collect?v=2&tid=G-FEED1" }],
       { tab: { id: 7 } }
     );
     const again = await getStats();
     expect(again.stats?.perf.observed).toBe(3);
 
     // Batches without a tab context are ignored entirely.
-    sendResources(["https://www.google-analytics.com/g/collect?v=3"], {});
+    sendResources([{ url: "https://www.google-analytics.com/g/collect?v=3" }], {});
     const noTab = await getStats();
     expect(noTab.stats?.perf.observed).toBe(3);
+  });
+});
+
+describe("resource capture (page-load traffic)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  function sendResources(
+    resources: Array<{ url: string; type?: string }>,
+    sender: Record<string, unknown> = { tab: { id: 7 } }
+  ): Promise<unknown> {
+    return new Promise((resolve) => {
+      listeners["message"]!(
+        { type: "mainworld-resources", resources },
+        sender,
+        resolve
+      );
+    });
+  }
+
+  const SDK_LOAD = { url: "https://connect.facebook.net/en_US/fbevents.js", type: "script" };
+  const CONFIG = {
+    url: "https://connect.facebook.net/signals/config/123456789?v=2.9.145",
+    type: "script",
+  };
+
+  it("captures the SDK loader and pixel config as decoded requests", async () => {
+    await import("./index");
+    flushStorage();
+
+    await sendResources([SDK_LOAD, CONFIG]);
+
+    const snapshot = await getSnapshot();
+    expect(snapshot.snapshot?.requests).toHaveLength(2);
+    const events = (snapshot.snapshot?.requests ?? []).map((r) => r.eventName);
+    expect(events).toEqual(expect.arrayContaining(["SDK Load", "config"]));
+  });
+
+  it("skips css/navigation feeds and static-asset images", async () => {
+    await import("./index");
+    flushStorage();
+
+    await sendResources([
+      { url: "https://connect.facebook.net/en_US/fbevents.js", type: "script" },
+      // css/navigation loads are never tagging calls.
+      { url: "https://connect.facebook.net/styles.css", type: "css" },
+      { url: "https://connect.facebook.net/scripts", type: "navigation" },
+      // Ad-host creatives carry file extensions and are not pixels.
+      {
+        url: "https://scontent.example.com/ad-creative.png?campaign=x",
+        type: "img",
+      },
+    ]);
+
+    const snapshot = await getSnapshot();
+    expect(snapshot.snapshot?.requests).toHaveLength(1);
+    expect(snapshot.snapshot?.requests[0]?.eventName).toBe("SDK Load");
+  });
+
+  it("captures noscript-style pixel images", async () => {
+    await import("./index");
+    flushStorage();
+
+    await sendResources([
+      { url: "https://www.facebook.com/tr/?id=123456789&ev=PageView", type: "img" },
+    ]);
+
+    const snapshot = await getSnapshot();
+    expect(snapshot.snapshot?.requests).toHaveLength(1);
+    expect(snapshot.snapshot?.requests[0]?.eventName).toBe("PageView");
+  });
+
+  it("dedups a re-delivered resource burst", async () => {
+    await import("./index");
+    flushStorage();
+
+    await sendResources([SDK_LOAD]);
+    await sendResources([SDK_LOAD]);
+
+    const snapshot = await getSnapshot();
+    expect(snapshot.snapshot?.requests).toHaveLength(1);
+  });
+
+  it("keeps a page load that arrives while the worker is still hydrating", async () => {
+    await import("./index");
+
+    // Nothing has resolved storage yet — the resource burst lands pre-init.
+    await sendResources([CONFIG]);
+    await sendResources([SDK_LOAD]);
+
+    flushStorage();
+
+    const snapshot = await getSnapshot();
+    expect(snapshot.snapshot?.requests).toHaveLength(2);
   });
 });

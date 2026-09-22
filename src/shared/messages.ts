@@ -13,13 +13,21 @@ export interface MainWorldRequestPayload {
   bodyText?: string;
 }
 
+/** A resource load observed by the page-side PerformanceObserver. The type is
+ * `PerformanceResourceTiming.initiatorType` (script, img, css, …), used by the
+ * background to decide which loads are worth capturing as requests. */
+export interface MainWorldResource {
+  url: string;
+  type?: string;
+}
+
 /** Messages sent from the side panel / options page / content scripts. */
 export type PanelToBackgroundMessage =
   | { type: "get-snapshot" }
   | { type: "get-capture-stats"; tabId?: number }
   | { type: "clear-capture" }
   | { type: "mainworld-request"; payload: MainWorldRequestPayload }
-  | { type: "mainworld-resources"; urls: string[] }
+  | { type: "mainworld-resources"; resources: MainWorldResource[] }
   | { type: "clear-tab"; tabId: number }
   | { type: "set-capture-enabled"; enabled: boolean }
   | { type: "set-record-scope"; thisTab: boolean; allTabs: boolean }

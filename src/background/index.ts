@@ -13,10 +13,10 @@ import { syncKeepalive } from "./keepalive";
 import { CaptureObserver } from "./capture-stats";
 import { STATIC_ASSET_RE } from "../shared/detection/url-patterns";
 import { identifySdkScript } from "../shared/detection/script-loads";
-import { classifyBeacon } from "../shared/trackers";
+import { classifyBeacon, looksTracked } from "../shared/trackers";
 import { WATCH_URLS } from "../shared/watch-urls";
 import type { BackgroundResponse, PanelToBackgroundMessage } from "../shared/messages";
-import type { MainWorldRequestPayload } from "../shared/messages";
+import type { MainWorldRequestPayload, MainWorldResource } from "../shared/messages";
 import { STORAGE_KEYS } from "../shared/messages";
 import {
   clearStorage,
@@ -47,12 +47,21 @@ let captureObserver = new CaptureObserver();
 
 const flushRequests = createFlusher(saveRequests, 250);
 
+// Trailing-edge debounce that always writes the LATEST requested count. A
+// page-load burst schedules many updates within 400ms; coalescing keeps one
+// timer but lets the fire-time value win, so the badge converges to the true
+// total instead of freezing on the first (smallest) count of the burst.
 let badgeTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingBadgeCount: number | undefined;
 function scheduleBadge(count: number) {
-  if (badgeTimer) return;
+  pendingBadgeCount = count;
+  if (badgeTimer !== undefined) return;
   badgeTimer = setTimeout(() => {
     badgeTimer = undefined;
-    const text = count > 0 ? String(count) : "";
+    const value = pendingBadgeCount;
+    pendingBadgeCount = undefined;
+    if (value === undefined) return;
+    const text = value > 0 ? String(value) : "";
     void chrome.action.setBadgeText({ text }).catch(() => undefined);
     void chrome.action.setBadgeBackgroundColor({ color: "#6e6bf8" }).catch(() => undefined);
   }, 400);
@@ -204,6 +213,55 @@ function processRequest(details: chrome.webRequest.WebRequestBodyDetails) {
   }
 }
 
+/**
+ * Turn a page-side resource load into a captured request. Scripts and images
+ * (SDK loaders, pixel configs, noscript pixel images) are the loads webRequest
+ * is blind to; everything else — fetch/xhr/beacon — already arrives through the
+ * call-time main-world hooks and the webRequest plane, so a router for those
+ * would just duplicate them. Same cold-start buffering and dedup as the other
+ * capture paths: the first observer to see a call wins.
+ */
+function resourceTypeToWebRequestType(
+  type: string | undefined
+): "script" | "image" | undefined {
+  switch (type) {
+    case "script":
+      return "script";
+    case "img":
+      return "image";
+    default:
+      return undefined; // fetch/xhr/beacon/css/navigation handled elsewhere
+  }
+}
+
+function captureResource(
+  tabId: number,
+  url: string,
+  resourceType: string | undefined
+) {
+  if (!settings.captureEnabled) return;
+  const type = resourceTypeToWebRequestType(resourceType);
+  if (type === undefined) return;
+  // Ad hosts serve creatives too — a banner <img> is not a signal. Static
+  // assets are never tagging requests (mirrors the observation plane).
+  if (STATIC_ASSET_RE.test(url)) return;
+  if (!looksTracked(url)) return;
+
+  const details = {
+    requestId: `rs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    tabId,
+    url,
+    method: "GET",
+    type,
+  } as chrome.webRequest.WebRequestBodyDetails;
+
+  if (!ready) {
+    pendingRequests.push(details);
+    return;
+  }
+  processRequest(details);
+}
+
 function onBeforeRequest(details: chrome.webRequest.WebRequestBodyDetails) {
   // The install-time self-test beacon only proves delivery; never store it.
   if (details.url.includes(SELF_TEST_MARKER)) {
@@ -318,21 +376,31 @@ function drainPendingObservations(): void {
 // Page-side PerformanceObserver feed: the webRequest plane is blind for
 // ordinary sites (Chromium requires host access to both the request URL and
 // its initiator), so the content script reports tracker-relevant resource
-// loads instead. URLs arrive pre-filtered by the page script.
+// loads instead. Resources arrive pre-filtered by the page script and carry
+// their initiator type, so script/img loads (SDK, pixel config, noscript
+// pixels) are ALSO captured as requests here — that's what makes page-load
+// traffic show up in the list with the panel (and even the extension) closed.
 function ingestMainWorldResources(
-  urls: string[],
+  resources: MainWorldResource[],
   sender: chrome.runtime.MessageSender | undefined
 ) {
   const tabId = sender?.tab?.id;
   if (tabId === undefined || tabId < 0) return;
-  for (const url of urls.slice(0, 500)) {
+  for (const resource of resources.slice(0, 500)) {
+    const url = resource.url;
+    if (typeof url !== "string" || url.length === 0) continue;
+    const type = typeof resource.type === "string" ? resource.type : undefined;
     if (!ready) {
       if (pendingObservations.length < PENDING_OBSERVATION_CAP) {
-        pendingObservations.push({ tabId, url, resourceType: undefined });
+        pendingObservations.push({ tabId, url, resourceType: type });
       }
+      // Cold start: park the capture too, so a page loaded while the worker is
+      // still hydrating still gets its script/img requests after init().
+      captureResource(tabId, url, type);
       continue;
     }
-    recordObservation(tabId, url, undefined);
+    recordObservation(tabId, url, type);
+    captureResource(tabId, url, type);
   }
 }
 
@@ -343,6 +411,10 @@ async function handleMessage(
   switch (message.type) {
     case "get-snapshot":
       if (!ready) await whenReady;
+      // Re-sync the badge whenever the panel (re)opens: the worker may have
+      // been suspended since the last capture, and the stored list must be
+      // reflected immediately.
+      scheduleBadge(visibleRequests().length);
       return { ok: true, snapshot: { requests, settings }, activeTabId };
     case "get-capture-stats":
       if (!ready) await whenReady;
@@ -354,7 +426,7 @@ async function handleMessage(
       ingestMainWorld(message.payload, sender);
       return { ok: true, requests };
     case "mainworld-resources":
-      if (settings.captureEnabled) ingestMainWorldResources(message.urls, sender);
+      if (settings.captureEnabled) ingestMainWorldResources(message.resources, sender);
       return { ok: true, requests };
     case "clear-capture":
       requests = [];
