@@ -59,4 +59,16 @@ describe("MixpanelParser.parse", () => {
     const d = MixpanelParser.parse(r);
     expect(d.eventName).toBe("unknown");
   });
+
+  it("decodes URL-safe base64 payloads containing UTF-8 text", () => {
+    const utf8Payload = [{ event: "Compra rápida", properties: { token: "t1" } }];
+    const bytes = new TextEncoder().encode(JSON.stringify(utf8Payload));
+    const binary = Array.from(bytes, (b) => String.fromCharCode(b)).join("");
+    const urlSafe = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const r = rawRequest(`https://api.mixpanel.com/track/?data=${urlSafe}`, {
+      queryParams: queryParams(`data=${urlSafe}`),
+    });
+    const d = MixpanelParser.parse(r);
+    expect(d.eventName).toBe("Compra rápida");
+  });
 });

@@ -2,8 +2,9 @@
 //
 // The background webRequest listeners filter on WATCH_URLS; the settings
 // UI derives its "watched domains" list from the same table. Keep every
-// monitored host represented in manifest.json host_permissions; those
-// permissions are duplicated there because the manifest cannot reference JS.
+// monitored host represented in manifest.json host_permissions. Manifest
+// host_permissions must be host-only patterns (no paths), while WATCH_URLS
+// intentionally narrows shared hosts with path prefixes for tighter filtering.
 export const WATCH_URLS: ReadonlyArray<string> = [
   // ── Google Analytics 4 ─────────────────────────────────────────────────────
   "*://*.google-analytics.com/*",

@@ -33,7 +33,7 @@ const TIKTOK_CONTEXT_PARAM_KEYS = new Set([
   "anon_id", "anonymous_id", "limit", "vid", "mid", "ttq", "fp",
   "advanced_filtering", "event_source", "pixel_code", "pixelCode",
   "client_ip", "client_user_agent", "referrer_url", "language", "device_id",
-  "user_agent", "ua",
+  "ua",
 ]);
 
 function itemsFromContents(value: unknown): EcommerceItem[] {
@@ -88,14 +88,28 @@ export const TikTokParser: MarketingParser = {
   canParse(request: RawRequest): boolean {
     const url = safeUrl(request.url);
     if (!url) return false;
-    if (url.hostname === "analytics.tiktok.com" || url.hostname.endsWith(".analytics.tiktok.com")) {
+    if (
+      url.hostname === "analytics.tiktok.com" ||
+      url.hostname.endsWith(".analytics.tiktok.com") ||
+      url.hostname === "analytics-sg.tiktok.com" ||
+      url.hostname === "an.tiktok.com"
+    ) {
       // The bare path (no trailing slash) is the common POST target.
       if (url.pathname.startsWith("/api/v2/pixel")) return true;
       if (url.pathname.startsWith("/i18n/pixel")) return true;
     }
+    if (url.hostname === "events.tiktok.com") return true;
+    if (
+      (url.hostname === "tiktok.com" || url.hostname.endsWith(".tiktok.com")) &&
+      url.pathname.startsWith("/i18n/pixel")
+    ) {
+      return true;
+    }
     if (
       url.hostname === "business-api.tiktok.com" &&
-      (url.pathname.includes("/pixel/track") || url.pathname.includes("/pixel/batch"))
+      (url.pathname.includes("/pixel/track") ||
+        url.pathname.includes("/pixel/batch") ||
+        url.pathname.includes("/event/track"))
     ) {
       return true;
     }
@@ -247,7 +261,12 @@ function eventNameFromPath(url: URL | undefined): string {
 }
 
 function parseServerSide(request: RawRequest): DecodedEvent {
-  const body = isPlainObject(request.body) ? request.body : {};
+  const envelope = isPlainObject(request.body) ? request.body : {};
+  // Support TikTok Events API v2 (`data: [{ event, ... }]`) and v1 flat bodies.
+  const dataFirst = Array.isArray(envelope.data)
+    ? envelope.data.find(isPlainObject)
+    : undefined;
+  const body = dataFirst ?? envelope;
   const eventName = typeof body.event === "string" ? body.event : "unknown";
   const standard: Parameter[] = [];
   const custom: Parameter[] = [];
@@ -292,7 +311,11 @@ function parseServerSide(request: RawRequest): DecodedEvent {
     ecommerce,
     meta: {
       pixelId:
-        typeof body.pixel_code === "string" ? body.pixel_code : undefined,
+        typeof body.pixel_code === "string"
+          ? body.pixel_code
+          : typeof envelope.event_source_id === "string"
+            ? envelope.event_source_id
+            : undefined,
       eventId: typeof body.event_id === "string" ? body.event_id : undefined,
       protocol: "TikTok Events API",
     },

@@ -70,12 +70,17 @@ function decodeBody(
   }
   const json = tryJsonParse(text);
   if (json !== undefined) return { body: json, bodyText: text };
-  // Possibly urlencoded form data (e.g. Meta `/tr` POSTs)
-  if (
-    /^(application\/x-www-form-urlencoded|text\/plain)/i.test(text.trim().slice(0, 64)) ||
-    text.includes("&") || text.includes("=")
-  ) {
-    const parsed = parseQuery(`?${text}`);
+  // Possibly urlencoded form data (e.g. Meta `/tr` POSTs). Avoid turning
+  // multi-line batches (e.g. GA4 newline-delimited events) or arbitrary text
+  // containing "=" / "&" into a single merged object; bodyText stays intact
+  // for parsers that inspect raw payloads.
+  const trimmed = text.trim();
+  const isSingleLine = !trimmed.includes("\n") && !trimmed.includes("\r");
+  const isLikelyForm =
+    /^application\/x-www-form-urlencoded/i.test(trimmed.slice(0, 64)) ||
+    (isSingleLine && /^[A-Za-z0-9_.\-%\[\]]+=/.test(trimmed));
+  if (isLikelyForm) {
+    const parsed = parseQuery(`?${trimmed}`);
     return { body: parsed, bodyText: text };
   }
   return { body: text, bodyText: text };

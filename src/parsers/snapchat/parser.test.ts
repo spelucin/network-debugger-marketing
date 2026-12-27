@@ -7,6 +7,7 @@ describe("SnapchatParser.canParse", () => {
     const r = rawRequest("https://tr.snapchat.com/config?pid=x");
     expect(SnapchatParser.canParse(r)).toBe(true);
     expect(SnapchatParser.canParse(rawRequest("https://tr6.snapchat.com/ping"))).toBe(true);
+    expect(SnapchatParser.canParse(rawRequest("https://gcp.api.snapchat.com/v2/conversion"))).toBe(true);
   });
 
   it("rejects unrelated hosts", () => {
@@ -50,8 +51,14 @@ describe("SnapchatParser.parse", () => {
     expect(d.meta.pixelId).toBe("qp-1");
   });
 
-  it("defaults to PAGE_VIEW for empty payloads", () => {
+  it("defaults to PAGE_VIEW for empty payloads and falls back to bodyText", () => {
     const r = rawRequest("https://tr.snapchat.com/hit");
     expect(SnapchatParser.parse(r).eventName).toBe("PAGE_VIEW");
+
+    const fromBodyText = rawRequest("https://gcp.api.snapchat.com/hit", {
+      method: "POST",
+      bodyText: JSON.stringify({ event_type: "SIGN_UP" }),
+    });
+    expect(SnapchatParser.parse(fromBodyText).eventName).toBe("SIGN_UP");
   });
 });

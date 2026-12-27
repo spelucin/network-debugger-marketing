@@ -131,8 +131,8 @@ describe("Ga4Parser.parse", () => {
     const item = d.ecommerce!.items[0]!;
     expect(item.item_id).toBe("sku1");
     expect(item.item_name).toBe("Shirt");
-    expect(item.item_price).toBe(24.99);
-    expect(item.item_quantity).toBe(2);
+    expect(item.price).toBe(24.99);
+    expect(item.quantity).toBe(2);
   });
 
   it("decodes add_to_cart with JSON ep.items", () => {
@@ -148,8 +148,8 @@ describe("Ga4Parser.parse", () => {
     expect(d.eventName).toBe("add_to_cart");
     expect(d.ecommerce!.items).toHaveLength(1);
     expect(d.ecommerce!.items[0]!.item_id).toBe("a1");
-    expect(d.ecommerce!.items[0]!.item_price).toBe(9.99);
-    expect(d.ecommerce!.items[0]!.item_quantity).toBe(2);
+    expect(d.ecommerce!.items[0]!.price).toBe(9.99);
+    expect(d.ecommerce!.items[0]!.quantity).toBe(2);
   });
 
   it("keeps item params out of the standard list", () => {
@@ -182,5 +182,24 @@ describe("Ga4Parser.parse", () => {
       host: "www.example.com",
       pathPrefix: "/metrics",
     });
+  });
+
+  it("decodes newline-delimited GA4 POST bodies", () => {
+    const r = rawRequest(
+      "https://www.google-analytics.com/g/collect?v=2&tid=G-ABC123&cid=1.2",
+      {
+        method: "POST",
+        queryParams: queryParams("v=2&tid=G-ABC123&cid=1.2"),
+        bodyText:
+          "en=purchase&ep.transaction_id=TX99&epn.value=120.5&pr1id=sku9&pr1pr=60.25&pr1qt=2\nen=user_engagement&_et=5000",
+      }
+    );
+    const d = Ga4Parser.parse(r);
+    expect(d.eventName).toBe("purchase");
+    expect(d.meta.measurementId).toBe("G-ABC123");
+    expect(d.ecommerce?.transaction_id).toBe("TX99");
+    expect(d.ecommerce?.value).toBe(120.5);
+    expect(d.ecommerce?.items[0]?.price).toBe(60.25);
+    expect(d.ecommerce?.items[0]?.quantity).toBe(2);
   });
 });

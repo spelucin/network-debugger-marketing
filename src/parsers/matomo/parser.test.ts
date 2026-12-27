@@ -67,4 +67,16 @@ describe("MatomoParser.parse", () => {
       quantity: 2,
     });
   });
+
+  it("decodes Matomo bulk POST requests", () => {
+    const r = rawRequest("https://stats.example.org/matomo.php", {
+      method: "POST",
+      body: {
+        requests: ["?idsite=9&e_c=Shop&e_a=Checkout&rec=1"],
+      },
+    });
+    const d = MatomoParser.parse(r);
+    expect(d.eventName).toBe("Shop:Checkout");
+    expect(d.meta.projectId).toBe("9");
+  });
 });

@@ -17,7 +17,15 @@ function stringValue(raw: string | string[] | undefined): string {
 
 function base64Decode(input: string): string | undefined {
   try {
-    return atob(input);
+    // Support URL-safe base64 (- / _) and missing padding, then decode UTF-8.
+    const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(
+      normalized.length + ((4 - (normalized.length % 4)) % 4),
+      "="
+    );
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
   } catch {
     return undefined;
   }

@@ -1,4 +1,5 @@
 import type { DecodedEvent, Parameter, RawRequest } from "../../core/types";
+import { isPlainObject, tryJsonParse } from "../../core/url";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -61,7 +62,11 @@ export const SnapchatParser: MarketingParser = {
     const url = safeUrl(request.url);
     if (!url) return false;
     const host = url.hostname;
-    return host === "tr.snapchat.com" || host === "tr6.snapchat.com";
+    return (
+      host === "tr.snapchat.com" ||
+      host === "tr6.snapchat.com" ||
+      host === "gcp.api.snapchat.com"
+    );
   },
 
   parse(raw: RawRequest): DecodedEvent {
@@ -69,12 +74,14 @@ export const SnapchatParser: MarketingParser = {
     const searchParams = url?.searchParams;
     let body: SnapchatBody = {};
 
-    try {
-      if (raw.body) {
-        body = typeof raw.body === "string" ? JSON.parse(raw.body) : (raw.body as SnapchatBody);
+    if (isPlainObject(raw.body)) {
+      body = raw.body as SnapchatBody;
+    } else {
+      const text = typeof raw.body === "string" ? raw.body : raw.bodyText;
+      if (text) {
+        const parsed = tryJsonParse(text);
+        if (isPlainObject(parsed)) body = parsed as SnapchatBody;
       }
-    } catch {
-      // Ignore JSON parse error
     }
 
     const ctx = body.ctx ?? {};

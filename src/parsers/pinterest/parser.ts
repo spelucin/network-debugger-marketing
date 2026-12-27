@@ -1,5 +1,5 @@
 import type { DecodedEvent, EcommerceItem, Parameter, RawRequest } from "../../core/types";
-import { isPlainObject } from "../../core/url";
+import { isPlainObject, toNumber } from "../../core/url";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -89,15 +89,15 @@ function buildEcommerceItems(
     if (typeof item !== "object" || item === null) return {};
     const obj = item as Record<string, unknown>;
     return {
-      item_id: obj.product_id as string | undefined,
-      item_name: obj.product_name as string | undefined,
-      price: obj.price != null ? Number(obj.price) : undefined,
-      quantity: obj.quantity != null ? Number(obj.quantity) : undefined,
-      brand: obj.product_brand as string | undefined,
-      category: obj.product_category as string | undefined,
-      item_variant: obj.product_variant_id as string | undefined,
-      currency: obj.currency as string | undefined,
       ...obj,
+      item_id: (obj.product_id ?? obj.item_id) as string | undefined,
+      item_name: (obj.product_name ?? obj.item_name) as string | undefined,
+      price: obj.price != null ? toNumber(obj.price) : undefined,
+      quantity: obj.quantity != null ? toNumber(obj.quantity) : undefined,
+      brand: (obj.product_brand ?? obj.brand) as string | undefined,
+      category: (obj.product_category ?? obj.category) as string | undefined,
+      item_variant: (obj.product_variant_id ?? obj.item_variant) as string | undefined,
+      currency: obj.currency as string | undefined,
     };
   });
 }
@@ -111,6 +111,7 @@ export const PinterestParser: MarketingParser = {
     if (!url) return false;
     const host = url.hostname;
     if (host === "ct.pinterest.com" || host === "log.pinterest.com") return true;
+    if ((host === "pinterest.com" || host === "www.pinterest.com") && url.pathname === "/ct.html") return true;
     if (host === "s.pinimg.com" && url.pathname.startsWith("/ct/")) return true;
     return false;
   },

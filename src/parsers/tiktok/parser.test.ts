@@ -23,12 +23,21 @@ describe("TikTokParser.canParse", () => {
     expect(TikTokParser.canParse(r)).toBe(true);
   });
 
-  it("accepts server-side business-api requests", () => {
-    const r = rawRequest("https://business-api.tiktok.com/open_api/v1.3/pixel/track/", {
-      method: "POST",
-      body: {},
-    });
-    expect(TikTokParser.canParse(r)).toBe(true);
+  it("accepts server-side business-api and regional pixel hosts", () => {
+    expect(
+      TikTokParser.canParse(
+        rawRequest("https://business-api.tiktok.com/open_api/v1.3/pixel/track/", {
+          method: "POST",
+          body: {},
+        })
+      )
+    ).toBe(true);
+    expect(
+      TikTokParser.canParse(rawRequest("https://events.tiktok.com/api/v2/pixel"))
+    ).toBe(true);
+    expect(
+      TikTokParser.canParse(rawRequest("https://analytics-sg.tiktok.com/api/v2/pixel"))
+    ).toBe(true);
   });
 
   it("rejects unrelated hosts", () => {
@@ -111,6 +120,34 @@ describe("TikTokParser.parse — server-side", () => {
     expect(d.ecommerce!.value).toBe(55);
     expect(d.ecommerce!.items[0]!.item_id).toBe("p1");
     expect(d.ecommerce!.transaction_id).toBe("O-42");
+  });
+
+  it("decodes TikTok Events API v2 data[] envelopes", () => {
+    const body = {
+      event_source: "web",
+      event_source_id: "PIX-V2",
+      data: [
+        {
+          event: "AddToCart",
+          event_id: "ev-2",
+          properties: {
+            value: 19,
+            currency: "USD",
+            contents: [{ content_id: "sku-2", quantity: 1 }],
+          },
+        },
+      ],
+    };
+    const r = rawRequest("https://business-api.tiktok.com/open_api/v1.3/event/track/", {
+      method: "POST",
+      body,
+    });
+    expect(TikTokParser.canParse(r)).toBe(true);
+    const d = TikTokParser.parse(r);
+    expect(d.eventName).toBe("AddToCart");
+    expect(d.meta.pixelId).toBe("PIX-V2");
+    expect(d.meta.eventId).toBe("ev-2");
+    expect(d.ecommerce?.value).toBe(19);
   });
 });
 describe("TikTokParser.parse — web pixel data envelope", () => {

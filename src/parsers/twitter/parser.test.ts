@@ -53,4 +53,20 @@ describe("TwitterParser.parse", () => {
     });
     expect(TwitterParser.parse(r).eventName).toBe("PageView");
   });
+
+  it("merges JSON POST bodies into conversion parameters", () => {
+    const bodyText = JSON.stringify({
+      txn_id: "PIXEL-JSON",
+      event: "Lead",
+      tw_value: "15.00",
+    });
+    const r = rawRequest("https://analytics.twitter.com/i/adsct", {
+      method: "POST",
+      bodyText,
+    });
+    const d = TwitterParser.parse(r);
+    expect(d.eventName).toBe("Lead");
+    expect(d.meta.pixelId).toBe("PIXEL-JSON");
+    expect(d.standardParameters.some((p) => p.key === "tw_value" && p.value === "15.00")).toBe(true);
+  });
 });

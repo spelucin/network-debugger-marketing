@@ -1,5 +1,5 @@
 import type { DecodedEvent, EcommerceItem, Parameter, RawRequest } from "../../core/types";
-import { tryJsonParse } from "../../core/url";
+import { isPlainObject, parseQuery, tryJsonParse } from "../../core/url";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -50,7 +50,31 @@ export const MatomoParser: MarketingParser = {
   },
 
   parse(request: RawRequest): DecodedEvent {
-    const q = request.queryParams;
+    let bodyParams: Record<string, string | string[]> = {};
+    if (isPlainObject(request.body)) {
+      if (Array.isArray(request.body.requests) && typeof request.body.requests[0] === "string") {
+        const entry = request.body.requests[0];
+        bodyParams = parseQuery(entry.includes("?") ? entry : `?${entry}`);
+      } else {
+        bodyParams = request.body as Record<string, string | string[]>;
+      }
+    } else if (typeof request.bodyText === "string" && request.bodyText.trim().length > 0) {
+      const json = tryJsonParse(request.bodyText);
+      if (
+        isPlainObject(json) &&
+        Array.isArray(json.requests) &&
+        typeof json.requests[0] === "string"
+      ) {
+        const entry = json.requests[0];
+        bodyParams = parseQuery(entry.includes("?") ? entry : `?${entry}`);
+      } else if (request.bodyText.includes("=")) {
+        bodyParams = parseQuery(`?${request.bodyText}`);
+      }
+    }
+    const q: Record<string, string | string[]> = {
+      ...bodyParams,
+      ...request.queryParams,
+    };
 
     const standard: Parameter[] = [];
     const context: Parameter[] = [];

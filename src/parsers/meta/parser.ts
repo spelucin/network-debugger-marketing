@@ -150,7 +150,7 @@ export const MetaParser: MarketingParser = {
           const isEcommerce = def?.category === "ecommerce";
           const val = subKey === "contents" ? (tryJsonParse(value) ?? value) : value;
           if (subKey === "contents") contents = val;
-          if (isEcommerce) custom.push(makeParam("meta", key, val, "ecommerce"));
+          if (isEcommerce) standard.push(makeParam("meta", key, val, "ecommerce"));
           else if (category === "standard") standard.push(makeParam("meta", key, val, "standard"));
           else custom.push(makeParam("meta", key, val, "custom"));
           continue;
@@ -270,7 +270,7 @@ function parseServerSide(request: RawRequest): DecodedEvent {
   const eventList = Array.isArray(body.data) ? body.data : [];
   const first = isPlainObject(eventList[0]) ? eventList[0] : {};
   const url = safeUrl(request.url);
-  const pixelMatch = url?.pathname.match(/\/(\d+)\/events$/);
+  const pixelMatch = url?.pathname.match(/\/(\d+)\/events(?:\/|$)/);
 
   const eventName = typeof first.event_name === "string" ? first.event_name : "unknown";
   const standard: Parameter[] = [];
@@ -288,7 +288,9 @@ function parseServerSide(request: RawRequest): DecodedEvent {
     }
     const def = getDefinition("meta", `cd[${key}]`);
     const category = def?.category === "ecommerce" ? "ecommerce" : def ? "standard" : "custom";
-    standard.push(makeParam("meta", `cd[${key}]`, value, category));
+    const param = makeParam("meta", `cd[${key}]`, value, category);
+    if (category === "custom") custom.push(param);
+    else standard.push(param);
   }
 
   const userData = isPlainObject(first.user_data) ? first.user_data : {};

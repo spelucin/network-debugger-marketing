@@ -234,12 +234,13 @@ describe("MetaParser.parse — server-side CAPI", () => {
             currency: "EUR",
             value: 120,
             contents: [{ id: "x1", quantity: 1 }],
+            membership_tier: "gold",
           },
           user_data: { em: ["a@b.com"], fbc: "fb.1.123" },
         },
       ],
     };
-    const r = rawRequest("https://graph.facebook.com/v18.0/123456789/events", {
+    const r = rawRequest("https://graph.facebook.com/v18.0/123456789/events/", {
       method: "POST",
       body,
     });
@@ -250,6 +251,9 @@ describe("MetaParser.parse — server-side CAPI", () => {
     expect(d.ecommerce!.value).toBe(120);
     expect(d.ecommerce!.currency).toBe("EUR");
     expect(d.ecommerce!.items[0]!.item_id).toBe("x1");
+    expect(
+      d.customParameters.some((p) => p.key === "cd[membership_tier]" && p.value === "gold")
+    ).toBe(true);
     expect(
       d.contextParameters.some((p) => p.key === "ud[em]")
     ).toBe(true);

@@ -1,6 +1,7 @@
 import type { RawRequest } from "../../core/types";
 import {
   isPlainObject,
+  parseQuery,
   toNumber,
   tryJsonParse,
 } from "../../core/url";
@@ -32,14 +33,14 @@ const EVENT_PREFIXES: Array<{ prefix: string; category: ParamCategory }> = [
   { prefix: "seg.", category: "context" },
 ];
 
-const ITEM_FIELD_KEYS: Record<string, keyof EcommerceItem | "item_price" | "item_quantity"> = {
+const ITEM_FIELD_KEYS: Record<string, keyof EcommerceItem> = {
   id: "item_id",
   nm: "item_name",
   br: "item_brand",
   ca: "item_category",
   va: "item_variant",
-  pr: "item_price",
-  qt: "item_quantity",
+  pr: "price",
+  qt: "quantity",
   cp: "coupon",
   ps: "position",
   cur: "currency",
@@ -51,7 +52,7 @@ function decodeItemField(
 ): [keyof EcommerceItem, unknown] | undefined {
   const key = ITEM_FIELD_KEYS[field];
   if (!key) return undefined;
-  if (field === "pr" || field === "qt") {
+  if (field === "pr" || field === "qt" || field === "ps") {
     return [key, toNumber(value) ?? value];
   }
   if (field === "cur") return [key, value.toUpperCase()];
@@ -95,7 +96,7 @@ function extractJsonItems(q: Record<string, string | string[]>): EcommerceItem[]
           const item: EcommerceItem = {};
           for (const [k, v] of Object.entries(entry)) {
             if (k === "price" || k === "quantity" || k === "position") {
-              item[`item_${k === "price" ? "price" : k}` as keyof EcommerceItem] = toNumber(v) ?? v;
+              item[k] = toNumber(v);
             } else if (k === "item_id" || k === "id") {
               item.item_id = String(v);
             } else if (k === "item_name" || k === "name") {
@@ -168,7 +169,23 @@ export const Ga4Parser: MarketingParser = {
   },
 
   parse(request: RawRequest): DecodedEvent {
-    const q = request.queryParams;
+    // GA4 batches events as newline-delimited query strings in POST bodies
+    // (sendBeacon / fetch). Merge the first event line beneath queryParams so
+    // shared transport keys (tid, v, cid, sid) stay authoritative.
+    let bodyParams: Record<string, string | string[]> = {};
+    if (typeof request.bodyText === "string" && request.bodyText.trim().length > 0) {
+      const firstLine = request.bodyText
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find((line) => line.includes("="));
+      if (firstLine) bodyParams = parseQuery(`?${firstLine}`);
+    } else if (isPlainObject(request.body)) {
+      bodyParams = request.body as Record<string, string | string[]>;
+    }
+    const q: Record<string, string | string[]> = {
+      ...bodyParams,
+      ...request.queryParams,
+    };
     const eventName = stringValue(q.en) || "unknown";
 
     const standard: Parameter[] = [];

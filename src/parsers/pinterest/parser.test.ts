@@ -12,6 +12,9 @@ describe("PinterestParser.canParse", () => {
     expect(
       PinterestParser.canParse(rawRequest("https://s.pinimg.com/ct/core/123"))
     ).toBe(true);
+    expect(
+      PinterestParser.canParse(rawRequest("https://www.pinterest.com/ct.html?tid=123"))
+    ).toBe(true);
   });
 
   it("rejects unrelated hosts", () => {
@@ -27,6 +30,8 @@ describe("PinterestParser.parse", () => {
       "&ed%5Bvalue%5D=25.00&ed%5Bcurrency%5D=USD" +
       "&ed%5Bline_items%5D%5B0%5D%5Bproduct_name%5D=Shoe" +
       "&ed%5Bline_items%5D%5B0%5D%5Bproduct_id%5D=SKU1" +
+      "&ed%5Bline_items%5D%5B0%5D%5Bprice%5D=12.50" +
+      "&ed%5Bline_items%5D%5B0%5D%5Bquantity%5D=2" +
       "&pd%5Bem%5D=hashed-email";
     const r = rawRequest(`https://ct.pinterest.com/?${qs}`, {
       queryParams: queryParams(qs),
@@ -40,7 +45,12 @@ describe("PinterestParser.parse", () => {
     expect(d.customParameters.some((p) => p.key === "ed[value]")).toBe(true);
     expect(d.contextParameters.some((p) => p.key === "pd[em]")).toBe(true);
     expect(d.ecommerce?.value).toBe(25);
-    expect(d.ecommerce?.items[0]).toMatchObject({ item_name: "Shoe", item_id: "SKU1" });
+    expect(d.ecommerce?.items[0]).toMatchObject({
+      item_name: "Shoe",
+      item_id: "SKU1",
+      price: 12.5,
+      quantity: 2,
+    });
   });
 
   it("decodes a plain page view without event data", () => {

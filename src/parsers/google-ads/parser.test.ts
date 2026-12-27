@@ -134,12 +134,12 @@ describe("GoogleAdsParser.parse", () => {
     expect(d.meta.value).toBe(10);
   });
 
-  it("decodes viewthrough conversion events", () => {
+  it("decodes viewthrough conversion events and extracts path conversion id", () => {
     const r = req("https://google.com/pagead/viewthroughconversion/987654321/?value=5");
     const d = GoogleAdsParser.parse(r);
 
     expect(d.eventName).toBe("viewthrough_conversion");
-    expect(d.meta.conversionId).toBe("");
+    expect(d.meta.conversionId).toBe("987654321");
   });
 
   it("pulls the conversion id from gtag/destination", () => {
@@ -203,6 +203,11 @@ describe("GoogleAdsParser.parse", () => {
         req("https://ep1.adtrafficquality.google/getconfig/sodar?sv=1")
       ).eventName
     ).toBe("config");
+    expect(
+      GoogleAdsParser.parse(
+        req("https://ad.doubleclick.net/ccm/s/collect?gtm=45He68j1&auid=1.2")
+      ).eventName
+    ).toBe("consent_collect");
   });
 
   it("parses first-party Google Tag Gateway Ads beacons and attaches gateway metadata", () => {

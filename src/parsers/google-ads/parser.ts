@@ -109,6 +109,7 @@ export const GoogleAdsParser: MarketingParser = {
     else if (path.includes("remarketing")) eventName = "remarketing";
     else if (path.includes("interaction")) eventName = "conversion_linker";
     else if (path.includes("landing")) eventName = "landing";
+    else if (path.includes("/ccm/")) eventName = "consent_collect";
     else if (path === "/gtag/destination") eventName = "conversion";
     else if (/\/pixel(\/|$)/.test(path))
       eventName = path.endsWith("/attr") ? "pixel_attr" : "pixel";
@@ -135,6 +136,10 @@ export const GoogleAdsParser: MarketingParser = {
     if (!conversionId && isPlainObject(dataJson)) {
       const aw = dataJson.aw_id;
       if (typeof aw === "string") conversionId = aw;
+    }
+    if (!conversionId) {
+      const pathMatch = path.match(/\/(?:viewthroughconversion|conversion)\/(\d+)/);
+      if (pathMatch?.[1]) conversionId = pathMatch[1];
     }
 
     const standard: Parameter[] = [];

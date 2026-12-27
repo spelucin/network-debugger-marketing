@@ -37,13 +37,25 @@ describe("CriteoParser.parse", () => {
   it("merges JSON POST bodies into the parameter pool", () => {
     const r = rawRequest("https://sslwidget.criteo.com/event", {
       method: "POST",
-      body: JSON.stringify({ e: "addToCart", productid: ["SKU1"] }),
+      body: { e: "addToCart", productid: ["SKU1"] },
       bodyText: '{"e":"addToCart","productid":["SKU1"]}',
     });
     const d = CriteoParser.parse(r);
 
     expect(d.eventName).toBe("addToCart");
     expect(d.standardParameters.some((p) => p.key === "productid")).toBe(true);
+  });
+
+  it("handles form-encoded POST bodies with embedded '=' and malformed '%' safely", () => {
+    const r = rawRequest("https://sslwidget.criteo.com/event", {
+      method: "POST",
+      bodyText: "e=viewItem&fu=https://shop.com/item?id=42&p0=%E0%A4%A",
+    });
+    const d = CriteoParser.parse(r);
+    expect(d.eventName).toBe("viewItem");
+    expect(
+      d.contextParameters.some((p) => p.key === "fu" && p.value === "https://shop.com/item?id=42")
+    ).toBe(true);
   });
 
   it("names unknown payloads conservatively", () => {

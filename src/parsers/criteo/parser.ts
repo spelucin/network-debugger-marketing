@@ -1,5 +1,5 @@
 import type { DecodedEvent, Parameter, ParamCategory, ParameterType, RawRequest } from "../../core/types";
-import { isPlainObject, tryJsonParse } from "../../core/url";
+import { isPlainObject, safeDecode, tryJsonParse } from "../../core/url";
 import { makeParam, type MarketingParser } from "../types";
 
 function parseSiteType(val: string | undefined): string | undefined {
@@ -12,20 +12,28 @@ function mergeParams(...sources: Record<string, string>[]): Record<string, strin
   return Object.assign({}, ...sources);
 }
 
-function parsePostBody(body: string | undefined): Record<string, string> {
-  if (!body) return {};
-  try {
-    const json = tryJsonParse(body);
-    if (isPlainObject(json)) {
-      return Object.fromEntries(
-        Object.entries(json).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])
-      );
-    }
-  } catch {}
+function parsePostBody(body: unknown, bodyText: string | undefined): Record<string, string> {
+  if (isPlainObject(body)) {
+    return Object.fromEntries(
+      Object.entries(body).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])
+    );
+  }
+  const raw = bodyText ?? (typeof body === "string" ? body : undefined);
+  if (!raw) return {};
+  const json = tryJsonParse(raw);
+  if (isPlainObject(json)) {
+    return Object.fromEntries(
+      Object.entries(json).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])
+    );
+  }
   const params: Record<string, string> = {};
-  for (const pair of body.split("&")) {
-    const [k, v] = pair.split("=");
-    if (k) params[decodeURIComponent(k)] = v ? decodeURIComponent(v) : "";
+  for (const pair of raw.split("&")) {
+    if (!pair) continue;
+    const eq = pair.indexOf("=");
+    const rawKey = eq === -1 ? pair : pair.slice(0, eq);
+    const rawVal = eq === -1 ? "" : pair.slice(eq + 1);
+    const key = safeDecode(rawKey);
+    if (key) params[key] = safeDecode(rawVal);
   }
   return params;
 }
@@ -48,7 +56,7 @@ export const CriteoParser: MarketingParser = {
     const url = new URL(req.url);
     const urlParams: Record<string, string> = {};
     url.searchParams.forEach((v, k) => { urlParams[k] = v; });
-    const postParams = parsePostBody(typeof req.body === "string" ? req.body : undefined);
+    const postParams = parsePostBody(req.body, req.bodyText);
     const all = mergeParams(urlParams, postParams);
 
     const standard: Parameter[] = [];

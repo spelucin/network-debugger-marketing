@@ -1,5 +1,5 @@
 import type { DecodedEvent, Parameter, RawRequest } from "../../core/types";
-import { isPlainObject, tryJsonParse } from "../../core/url";
+import { isPlainObject, parseFormBody, tryJsonParse } from "../../core/url";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -38,19 +38,25 @@ export const TwitterParser: MarketingParser = {
       }
     }
 
-    // Merge POST body params (form-encoded or JSON)
-    if (request.bodyText) {
-      try {
-        const bodyParams = new URLSearchParams(request.bodyText);
-        for (const [k, v] of bodyParams) {
-          if (!q[k]) q[k] = v;
+    // Merge POST body params (JSON or form-encoded).
+    if (isPlainObject(request.body)) {
+      for (const [k, v] of Object.entries(request.body)) {
+        if (!q[k] && v !== undefined && v !== null) {
+          q[k] = typeof v === "string" ? v : JSON.stringify(v);
         }
-      } catch {
-        const json = tryJsonParse(request.bodyText);
-        if (isPlainObject(json)) {
-          for (const [k, v] of Object.entries(json)) {
-            if (!q[k] && typeof v === "string") q[k] = v;
+      }
+    } else if (request.bodyText) {
+      const trimmed = request.bodyText.trim();
+      const json = trimmed.startsWith("{") ? tryJsonParse(trimmed) : undefined;
+      if (isPlainObject(json)) {
+        for (const [k, v] of Object.entries(json)) {
+          if (!q[k] && v !== undefined && v !== null) {
+            q[k] = typeof v === "string" ? v : JSON.stringify(v);
           }
+        }
+      } else {
+        for (const [k, v] of Object.entries(parseFormBody(request.bodyText))) {
+          if (!q[k]) q[k] = Array.isArray(v) ? (v[0] ?? "") : v;
         }
       }
     }

@@ -3,6 +3,13 @@ import { isPlainObject, tryJsonParse } from "../../core/url";
 import type { MarketingParser } from "../types";
 import { makeParam } from "../types";
 
+const AMPLITUDE_API_HOSTS = new Set([
+  "api.amplitude.com",
+  "api2.amplitude.com",
+  "api.eu.amplitude.com",
+  "analytics.amplitude.com",
+]);
+
 export const AmplitudeParser: MarketingParser = {
   id: "amplitude",
   platform: "amplitude",
@@ -10,7 +17,7 @@ export const AmplitudeParser: MarketingParser = {
   canParse: (req: RawRequest): boolean => {
     try {
       const url = new URL(req.url);
-      return url.hostname === "api.amplitude.com";
+      return AMPLITUDE_API_HOSTS.has(url.hostname.toLowerCase());
     } catch {
       return false;
     }
@@ -18,27 +25,34 @@ export const AmplitudeParser: MarketingParser = {
 
   parse: (req: RawRequest): DecodedEvent => {
     const url = new URL(req.url);
-    const apiKey =
+    const parsedBody =
+      typeof req.body === "string"
+        ? tryJsonParse(req.body)
+        : req.body ?? (typeof req.bodyText === "string" ? tryJsonParse(req.bodyText) : undefined);
+
+    let apiKey =
       url.searchParams.get("api_key") ||
       url.searchParams.get("apikey") ||
       "";
+    if (!apiKey && isPlainObject(parsedBody)) {
+      if (typeof parsedBody.api_key === "string") apiKey = parsedBody.api_key;
+      else if (typeof parsedBody.apikey === "string") apiKey = parsedBody.apikey;
+    }
 
     let events: any[] = [];
 
     // 1. JSON body with events array and api_key
-    if (req.body) {
-      const parsed = typeof req.body === "string" ? tryJsonParse(req.body) : req.body;
-
-      if (Array.isArray(parsed)) {
-        events = parsed;
-      } else if (isPlainObject(parsed)) {
-        if (Array.isArray(parsed.events)) {
-          events = parsed.events;
-        } else if (parsed.e && typeof parsed.e === "string") {
-          const inner = tryJsonParse(parsed.e);
+    if (parsedBody !== undefined) {
+      if (Array.isArray(parsedBody)) {
+        events = parsedBody;
+      } else if (isPlainObject(parsedBody)) {
+        if (Array.isArray(parsedBody.events)) {
+          events = parsedBody.events;
+        } else if (parsedBody.e && typeof parsedBody.e === "string") {
+          const inner = tryJsonParse(parsedBody.e);
           if (Array.isArray(inner)) events = inner;
-        } else if (parsed.events && typeof parsed.events === "string") {
-          const inner = tryJsonParse(parsed.events);
+        } else if (parsedBody.events && typeof parsedBody.events === "string") {
+          const inner = tryJsonParse(parsedBody.events);
           if (Array.isArray(inner)) events = inner;
         }
       }
@@ -72,10 +86,19 @@ export const AmplitudeParser: MarketingParser = {
     const context: Parameter[] = [];
 
     standard.push(makeParam("amplitude", "event_type", event.event_type ?? "Unknown", "standard"));
-    context.push(makeParam("amplitude", "user_id", event.user_id, "context", "id"));
-    context.push(makeParam("amplitude", "device_id", event.device_id, "context", "id"));
-    context.push(makeParam("amplitude", "session_id", event.session_id, "context", "id"));
-    context.push(makeParam("amplitude", "timestamp", event.timestamp ?? event.time, "context", "timestamp"));
+    if (event.user_id !== undefined) {
+      context.push(makeParam("amplitude", "user_id", event.user_id, "context", "id"));
+    }
+    if (event.device_id !== undefined) {
+      context.push(makeParam("amplitude", "device_id", event.device_id, "context", "id"));
+    }
+    if (event.session_id !== undefined) {
+      context.push(makeParam("amplitude", "session_id", event.session_id, "context", "id"));
+    }
+    const ts = event.timestamp ?? event.time;
+    if (ts !== undefined) {
+      context.push(makeParam("amplitude", "timestamp", ts, "context", "timestamp"));
+    }
 
     for (const [key, value] of Object.entries(eventProps)) {
       custom.push(makeParam("amplitude", key, value, "custom"));
