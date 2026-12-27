@@ -113,4 +113,47 @@ describe("identifySdkScript", () => {
     expect(identifySdkScript("https://example.com/app.js", "script")).toBeNull();
     expect(identifySdkScript(undefined, "script")).toBeNull();
   });
+
+  it("detects Google Tag Gateway loaders on first-party paths", () => {
+    expect(
+      identifySdkScript(
+        "https://www.example.com/metrics/gtm.js?id=GTM-ABC123",
+        "script"
+      )
+    ).toEqual({
+      platform: "gtm",
+      label: "Google Tag Manager (Tag Gateway)",
+      scriptId: "GTM-ABC123",
+    });
+
+    expect(
+      identifySdkScript(
+        "https://www.example.com/metrics/gtag/js?id=G-XYZ789",
+        "script"
+      )
+    ).toEqual({
+      platform: "ga4",
+      label: "GA4 gtag.js (Tag Gateway)",
+      scriptId: "G-XYZ789",
+    });
+
+    expect(
+      identifySdkScript(
+        "https://www.example.com/metrics/gtag/js?id=AW-1100011",
+        "script"
+      )
+    ).toEqual({
+      platform: "google_ads",
+      label: "Google Ads gtag.js (Tag Gateway)",
+      scriptId: "AW-1100011",
+    });
+
+    // Respects the script-only gate.
+    expect(
+      identifySdkScript(
+        "https://www.example.com/metrics/gtm.js?id=GTM-ABC123",
+        "xmlhttprequest"
+      )
+    ).toBeNull();
+  });
 });

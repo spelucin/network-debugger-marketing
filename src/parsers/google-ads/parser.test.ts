@@ -204,4 +204,18 @@ describe("GoogleAdsParser.parse", () => {
       ).eventName
     ).toBe("config");
   });
+
+  it("parses first-party Google Tag Gateway Ads beacons and attaches gateway metadata", () => {
+    const r = req(
+      "https://www.example.com/metrics/ccm/collect?gtm=45He68j1&auid=123.456"
+    );
+    expect(GoogleAdsParser.canParse(r)).toBe(true);
+    const d = GoogleAdsParser.parse(r);
+    expect(d.platform).toBe("google_ads");
+    expect(d.gateway).toEqual({
+      kind: "google_tag_gateway",
+      host: "www.example.com",
+      pathPrefix: "/metrics",
+    });
+  });
 });

@@ -539,4 +539,61 @@ describe("resource capture (page-load traffic)", () => {
     const snapshot = await getSnapshot();
     expect(snapshot.snapshot?.requests).toHaveLength(2);
   });
+
+  it("captures first-party Google Tag Gateway traffic and exposes gateway stats", async () => {
+    await import("./index");
+    flushStorage();
+    await getSnapshot();
+
+    await sendResources([
+      {
+        url: "https://www.example.com/metrics/gtm.js?id=GTM-GTG123",
+        type: "script",
+      },
+    ]);
+
+    listeners["message"]!(
+      {
+        type: "mainworld-request",
+        payload: {
+          kind: "fetch",
+          method: "POST",
+          url: "https://www.example.com/metrics/g/collect?v=2&tid=G-GTG456&en=page_view",
+        },
+      },
+      { tab: { id: 7 } },
+      () => undefined
+    );
+
+    const snapshot = await getSnapshot();
+    const gaReq = snapshot.snapshot?.requests.find((r) => r.platform === "ga4");
+    expect(gaReq).toBeDefined();
+    expect(gaReq?.eventName).toBe("page_view");
+    expect(gaReq?.gateway).toEqual({
+      kind: "google_tag_gateway",
+      host: "www.example.com",
+      pathPrefix: "/metrics",
+    });
+
+    const stats = await new Promise<{
+      ok: boolean;
+      stats?: {
+        platforms: Array<{ platform: string; hits: number; scriptIds: string[] }>;
+        gateway?: { kind: string; host: string; pathPrefix: string };
+      };
+    }>((resolve) => {
+      listeners["message"]!(
+        { type: "get-capture-stats", tabId: 7 },
+        {},
+        resolve
+      );
+    });
+    expect(stats.stats?.gateway).toEqual({
+      kind: "google_tag_gateway",
+      host: "www.example.com",
+      pathPrefix: "/metrics",
+    });
+    const gtm = stats.stats?.platforms.find((p) => p.platform === "gtm");
+    expect(gtm?.scriptIds).toContain("GTM-GTG123");
+  });
 });

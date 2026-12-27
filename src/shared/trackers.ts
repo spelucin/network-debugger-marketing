@@ -10,6 +10,7 @@
 // all of google.com.
 
 import type { Platform } from "../core/types";
+import { detectGoogleTagGateway } from "./detection/google-tag-gateway";
 import { apexDomain, hostOf } from "./detection/url-patterns";
 
 interface BeaconRule {
@@ -288,11 +289,17 @@ function findBeaconRule(rawUrl: string): BeaconRule | null {
 
 /** True when the URL targets a marketing/tracking endpoint we decode. */
 export function looksTracked(rawUrl: string): boolean {
-  return findBeaconRule(rawUrl) !== null;
+  return classifyBeacon(rawUrl) !== null;
 }
 
 /** Which of our platforms a tracking URL belongs to (null when none). Used by
  * the background observation plane to attribute requests without parsing. */
 export function classifyBeacon(rawUrl: string): Platform | null {
-  return findBeaconRule(rawUrl)?.platform ?? null;
+  const rule = findBeaconRule(rawUrl);
+  if (rule) return rule.platform;
+  try {
+    return detectGoogleTagGateway(new URL(rawUrl))?.platform ?? null;
+  } catch {
+    return null;
+  }
 }

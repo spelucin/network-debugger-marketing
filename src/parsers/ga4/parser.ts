@@ -5,6 +5,10 @@ import {
   tryJsonParse,
 } from "../../core/url";
 import { getDefinition, bareName } from "../../definitions";
+import {
+  detectGoogleTagGateway,
+  toGatewayInfo,
+} from "../../shared/detection/google-tag-gateway";
 import { makeParam, type MarketingParser } from "../types";
 import type {
   DecodedEvent,
@@ -153,11 +157,14 @@ export const Ga4Parser: MarketingParser = {
     // not apply to the relay.
     const isStatsRelay =
       url.hostname === "stats.g.doubleclick.net" && url.pathname === "/g/collect";
-    return (
+    if (
       ((GA4_HOST_RE.test(url.hostname) && GA4_PATH_RE.test(url.pathname)) ||
         isStatsRelay) &&
       (isStatsRelay || /^G-[A-Z0-9]+$/i.test(stringValue(request.queryParams.tid)))
-    );
+    ) {
+      return true;
+    }
+    return detectGoogleTagGateway(url)?.kind === "ga4_collect";
   },
 
   parse(request: RawRequest): DecodedEvent {
@@ -207,6 +214,8 @@ export const Ga4Parser: MarketingParser = {
       ...extractJsonItems(q),
     ];
     const ecommerce = buildEcommerce(standard, items);
+    const url = safeUrl(request.url);
+    const gtg = url ? detectGoogleTagGateway(url) : null;
 
     return {
       platform: "ga4",
@@ -215,6 +224,7 @@ export const Ga4Parser: MarketingParser = {
       customParameters: custom,
       contextParameters: context,
       ecommerce,
+      ...(gtg ? { gateway: toGatewayInfo(gtg) } : {}),
       meta: {
         measurementId: stringValue(q.tid),
         version: stringValue(q.v),

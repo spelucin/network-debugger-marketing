@@ -11,6 +11,10 @@ import {
 import { resolveParser } from "../parsers";
 import { CaptureObserver } from "./capture-stats";
 import { STATIC_ASSET_RE } from "../shared/detection/url-patterns";
+import {
+  detectGoogleTagGatewayUrl,
+  toGatewayInfo,
+} from "../shared/detection/google-tag-gateway";
 import { identifySdkScript } from "../shared/detection/script-loads";
 import { classifyBeacon, looksTracked } from "../shared/trackers";
 import { WATCH_URLS } from "../shared/watch-urls";
@@ -220,21 +224,29 @@ function processRequest(details: chrome.webRequest.WebRequestBodyDetails) {
   try {
     const raw = normalizeRequest(details as WebRequestLike);
     const parser = resolveParser(raw);
+    const gtg = detectGoogleTagGatewayUrl(details.url);
+    const gateway = gtg ? toGatewayInfo(gtg) : undefined;
+    if (gateway && details.tabId >= 0) {
+      captureObserver.noteGateway(details.tabId, gateway);
+    }
     let marketing: MarketingRequest;
 
     if (parser) {
       const decoded = parser.parse(raw);
+      const effectiveGateway = decoded.gateway ?? gateway;
       marketing = {
         ...raw,
         platform: decoded.platform,
         eventName: decoded.eventName,
         decoded,
+        ...(effectiveGateway ? { gateway: effectiveGateway } : {}),
         unknown: false,
       };
     } else {
       marketing = {
         ...raw,
         platform: "unknown",
+        ...(gateway ? { gateway } : {}),
         unknown: true,
       };
     }
@@ -391,6 +403,11 @@ function recordObservation(
   const platform = classifyBeacon(url);
   const classifyMs = performance.now() - startedAt;
   captureObserver.observe(tabId, url, platform, classifyMs);
+
+  const gtg = detectGoogleTagGatewayUrl(url);
+  if (gtg) {
+    captureObserver.noteGateway(tabId, toGatewayInfo(gtg));
+  }
 
   const sdk = identifySdkScript(url, resourceType);
   if (sdk) {

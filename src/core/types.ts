@@ -169,6 +169,15 @@ export interface PlatformMeta {
   [key: string]: unknown;
 }
 
+/** Google Tag Gateway (first-party proxied Google tags) metadata. */
+export interface GatewayInfo {
+  kind: "google_tag_gateway";
+  /** First-party host serving the gateway, e.g. "www.example.com". */
+  host: string;
+  /** Configured mount path, e.g. "/metrics" (or "/" if mounted at root). */
+  pathPrefix: string;
+}
+
 export interface DecodedEvent {
   platform: Platform;
   eventName: string;
@@ -177,6 +186,8 @@ export interface DecodedEvent {
   contextParameters: Parameter[];
   ecommerce?: EcommerceData;
   meta: PlatformMeta;
+  /** Present when the request was served via first-party Google Tag Gateway. */
+  gateway?: GatewayInfo;
 }
 
 export interface MarketingRequest {
@@ -192,6 +203,8 @@ export interface MarketingRequest {
   bodyText?: string;
   headers?: Record<string, string>;
   decoded?: DecodedEvent;
+  /** Present when the request was served via first-party Google Tag Gateway. */
+  gateway?: GatewayInfo;
   unknown: boolean;
   sizeBytes?: number;
 }
@@ -263,6 +276,8 @@ export interface MatcherPerf {
 export interface CaptureStats {
   platforms: DetectedPlatform[];
   perf: MatcherPerf;
+  /** Set when first-party Google Tag Gateway traffic is observed on the tab. */
+  gateway?: GatewayInfo;
 }
 
 export const EMPTY_CAPTURE_STATS: CaptureStats = {

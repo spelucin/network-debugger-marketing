@@ -9,6 +9,7 @@
 import type {
   CaptureStats,
   DetectedPlatform,
+  GatewayInfo,
   MatcherPerf,
   Platform,
 } from "../core/types";
@@ -36,6 +37,7 @@ export class CaptureObserver {
   private presence = new Map<number, Map<Platform, PresenceRecord>>();
   private metrics = new Map<number, TabMetrics>();
   private seenUrls = new Map<number, Set<string>>();
+  private gateways = new Map<number, GatewayInfo>();
 
   /** Record one classified request. `platform` is null when the URL matched
    * no known endpoint; the request still counts toward throughput. Returns
@@ -85,6 +87,11 @@ export class CaptureObserver {
     this.presence.set(tabId, tab);
   }
 
+  /** Record that first-party Google Tag Gateway traffic was seen on a tab. */
+  noteGateway(tabId: number, gateway: GatewayInfo): void {
+    this.gateways.set(tabId, gateway);
+  }
+
   snapshot(tabId: number | undefined): CaptureStats {
     if (tabId === undefined) return EMPTY_CAPTURE_STATS;
 
@@ -104,12 +111,18 @@ export class CaptureObserver {
         scriptIds: [...entry.scriptIds],
       });
     }
-    return { platforms: platforms ?? [], perf };
+    const gateway = this.gateways.get(tabId);
+    return {
+      platforms: platforms ?? [],
+      perf,
+      ...(gateway ? { gateway } : {}),
+    };
   }
 
   forgetTab(tabId: number): void {
     this.presence.delete(tabId);
     this.metrics.delete(tabId);
     this.seenUrls.delete(tabId);
+    this.gateways.delete(tabId);
   }
 }

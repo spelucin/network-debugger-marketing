@@ -191,7 +191,7 @@ export function App() {
                 selectedId={selectedId}
                 onSelect={setSelectedId}
               />
-              <StatsFooter perf={stats.perf} />
+              <StatsFooter perf={stats.perf} gateway={stats.gateway} />
             </>
           )}
         </>

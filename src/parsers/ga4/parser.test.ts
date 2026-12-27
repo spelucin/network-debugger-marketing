@@ -166,4 +166,21 @@ describe("Ga4Parser.parse", () => {
     const r = G("/g/collect", "v=2&tid=G-ABC123");
     expect(Ga4Parser.parse(r).eventName).toBe("unknown");
   });
+
+  it("parses first-party Google Tag Gateway collect requests and attaches gateway metadata", () => {
+    const r = rawRequest(
+      "https://www.example.com/metrics/g/collect?v=2&tid=G-ABC123&en=page_view",
+      { queryParams: queryParams("v=2&tid=G-ABC123&en=page_view") }
+    );
+    expect(Ga4Parser.canParse(r)).toBe(true);
+    const d = Ga4Parser.parse(r);
+    expect(d.platform).toBe("ga4");
+    expect(d.eventName).toBe("page_view");
+    expect(d.meta.measurementId).toBe("G-ABC123");
+    expect(d.gateway).toEqual({
+      kind: "google_tag_gateway",
+      host: "www.example.com",
+      pathPrefix: "/metrics",
+    });
+  });
 });

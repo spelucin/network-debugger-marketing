@@ -5,6 +5,10 @@ import type {
   RawRequest,
 } from "../../core/types";
 import { isPlainObject, safeDecode, tryJsonParse } from "../../core/url";
+import {
+  detectGoogleTagGateway,
+  toGatewayInfo,
+} from "../../shared/detection/google-tag-gateway";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -92,7 +96,7 @@ export const GoogleAdsParser: MarketingParser = {
     ) {
       return true;
     }
-    return false;
+    return detectGoogleTagGateway(url)?.kind === "ads_collect";
   },
 
   parse(request: RawRequest): DecodedEvent {
@@ -173,6 +177,8 @@ export const GoogleAdsParser: MarketingParser = {
     const ecommerce: EcommerceData | undefined =
       value !== undefined ? { items: [], value, currency } : undefined;
 
+    const gtg = url ? detectGoogleTagGateway(url) : null;
+
     return {
       platform: "google_ads",
       eventName,
@@ -180,6 +186,7 @@ export const GoogleAdsParser: MarketingParser = {
       customParameters: custom,
       contextParameters: context,
       ecommerce,
+      ...(gtg ? { gateway: toGatewayInfo(gtg) } : {}),
       meta: {
         conversionId,
         type: eventName,

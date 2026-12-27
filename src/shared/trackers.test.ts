@@ -107,4 +107,21 @@ describe("new-platform beacon rules", () => {
     expect(looksTracked("https://example.com/en/matomo-guide")).toBe(false);
     expect(looksTracked("https://example.com/downloads/piwik.php.backup")).toBe(false);
   });
+
+  it("classifies first-party Google Tag Gateway URLs", () => {
+    expect(
+      classifyBeacon("https://www.example.com/metrics/g/collect?v=2&tid=G-ABC123&en=page_view")
+    ).toBe("ga4");
+    expect(
+      classifyBeacon("https://www.example.com/metrics/gtm.js?id=GTM-ABC123")
+    ).toBe("gtm");
+    expect(
+      classifyBeacon("https://www.example.com/metrics/gtag/js?id=AW-123456789")
+    ).toBe("google_ads");
+    expect(
+      classifyBeacon("https://www.example.com/metrics/ccm/collect?gtm=45He68j1&auid=1.2")
+    ).toBe("google_ads");
+    expect(looksTracked("https://www.example.com/metrics/g/collect?v=2&tid=G-ABC123")).toBe(true);
+    expect(looksTracked("https://www.example.com/metrics/g/collect")).toBe(false);
+  });
 });

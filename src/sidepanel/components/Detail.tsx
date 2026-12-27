@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, FileSearch } from "lucide-react";
+import { ArrowLeft, FileSearch, Waypoints } from "lucide-react";
 import type { MarketingRequest } from "../../core/types";
 import { PLATFORM_INFO } from "../../core/types";
 import { bareName } from "../../definitions";
@@ -19,6 +19,7 @@ interface Props {
 export function Detail({ request, onBack }: Props) {
   const [mode, setMode] = useState<"decoded" | "raw">("decoded");
   const decoded = request.decoded;
+  const gateway = decoded?.gateway ?? request.gateway;
   const info = PLATFORM_INFO[request.platform];
 
   const copyParams = () => {
@@ -76,6 +77,18 @@ export function Detail({ request, onBack }: Props) {
       </div>
 
       <div className="detail-body">
+        {gateway && (
+          <div className="gateway-card">
+            <Waypoints size={14} className="gateway-icon" />
+            <div className="entity-text">
+              <div className="entity-label">Google Tag Gateway</div>
+              <div className="gateway-endpoint value-mono">
+                {gateway.host}
+                {gateway.pathPrefix}
+              </div>
+            </div>
+          </div>
+        )}
         {mode === "raw" || !decoded ? (
           <RawSection request={request} />
         ) : (

@@ -7,6 +7,7 @@
 // same identifiers the decoded beacons carry.
 
 import type { Platform } from "../../core/types";
+import { detectGoogleTagGatewayUrl } from "./google-tag-gateway";
 
 export interface SdkScriptHit {
   platform: Platform;
@@ -246,6 +247,24 @@ export function identifySdkScript(
       continue; // right host, wrong tenant — let later rules try
     }
     return { platform: rule.platform, label: rule.label, ...(scriptId ? { scriptId } : {}) };
+  }
+  if (scriptOk) {
+    const gtg = detectGoogleTagGatewayUrl(url);
+    if (gtg && (gtg.kind === "gtm_loader" || gtg.kind === "gtag_loader")) {
+      const label =
+        gtg.kind === "gtm_loader"
+          ? "Google Tag Manager (Tag Gateway)"
+          : gtg.platform === "google_ads"
+            ? "Google Ads gtag.js (Tag Gateway)"
+            : gtg.platform === "ga4"
+              ? "GA4 gtag.js (Tag Gateway)"
+              : "Google Tag (Tag Gateway)";
+      return {
+        platform: gtg.platform,
+        label,
+        ...(gtg.scriptId ? { scriptId: gtg.scriptId } : {}),
+      };
+    }
   }
   return null;
 }

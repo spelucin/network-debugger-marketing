@@ -40,6 +40,7 @@ function Row({
 }) {
   const id = requestId(request);
   const value = valueSummary(request);
+  const gateway = request.decoded?.gateway ?? request.gateway;
 
   return (
     <button
@@ -70,6 +71,14 @@ function Row({
                 </>
               )}
             </>
+          )}
+          {gateway && (
+            <span
+              className="row-badge-gtg"
+              title={`Google Tag Gateway (${gateway.host}${gateway.pathPrefix})`}
+            >
+              GTG
+            </span>
           )}
         </span>
       </span>
