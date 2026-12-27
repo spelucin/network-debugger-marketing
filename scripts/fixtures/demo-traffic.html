@@ -71,11 +71,24 @@
       "&pr1id=MS-1024&pr1nm=" + encodeURIComponent("Merino Beanie") +
       "&pr1br=" + encodeURIComponent("Atlas") +
       "&pr1ca=" + encodeURIComponent("Apparel/Hats") + "&pr1pr=49.5&pr1qt=1&_s=3");
-    fire("https://analytics.tiktok.com/api/v2/pixel/track?event_name=ViewContent&ttm=" +
+    fire("https://analytics.tiktok.com/api/v2/pixel/track?event=ViewContent&pixel_code=" +
       encodeURIComponent("C9QCMPC77U28NMPUB4IG") + "&page_url=" + encodeURIComponent(PAGE) +
-      "&content_id=MS-1024&content_name=" + encodeURIComponent("Merino Beanie") +
-      "&value=49.5&currency=USD");
+      "&properties=" + encodeURIComponent(JSON.stringify({
+        contents: [{ content_id: "MS-1024", content_name: "Merino Beanie", price: 49.5, quantity: 1 }],
+        value: 49.5,
+        currency: "USD"
+      })));
   }, 260);
+
+  setTimeout(function () {
+    // First-party Google Tag Gateway begin_checkout hit on /metrics/g/collect
+    try {
+      fetch("/metrics/g/collect?en=begin_checkout&v=2&tid=" + GA +
+        "&cid=" + CID + "&sid=" + SID + "&gtm=2oe4d0" +
+        "&epn.value=214.5&ep.currency=USD" +
+        "&pr1id=MS-1024&pr1nm=" + encodeURIComponent("Merino Beanie") + "&pr1pr=49.5&pr1qt=2").catch(function () {});
+    } catch (e) { /* ignore */ }
+  }, 380);
 
   setTimeout(function () {
     // GA4 add_to_cart + Meta AddToCart

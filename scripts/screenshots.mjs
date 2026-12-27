@@ -4,12 +4,10 @@
 // Usage:  node scripts/screenshots.mjs
 // Env:    HEADED=1, SCREENSHOT_OUT, SCREENSHOT_PROFILE, SMOKE_IDLE_MS
 //
-// It launches a persistent Chromium with the built extension (dist/), drives a
-// synthetic demo page that fires realistic marketing beacons, opens the side
-// panel as a tab at the store size, and screenshots the real UI with a framed
-// backdrop. Requires `dist/` (run `npm run build` first) and a Playwright
-// Chromium download (`npx playwright install chromium`). The demo page is
-// served from scripts/fixtures over http://localhost so content scripts run.
+// Launches a persistent Chromium with the built extension (dist/), drives a
+// synthetic demo page that fires realistic marketing beacons (including a
+// first-party Google Tag Gateway hit), opens the real side panel UI, and
+// composes editorial product frames around the live extension DOM.
 
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
@@ -22,49 +20,244 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const DIST = path.resolve(ROOT, "dist");
 const FIXTURES = path.resolve(ROOT, "scripts", "fixtures");
-const OUT = path.resolve(process.env.SCREENSHOT_OUT || path.join(ROOT, "release", "screenshots"));
+const OUT = path.resolve(
+  process.env.SCREENSHOT_OUT || path.join(ROOT, "release", "screenshots")
+);
 const PORT = 8091;
 
-const PANEL_WIDTH = 400;
-const BACKDROP_CSS = `
-  radial-gradient(980px 460px at 78% 8%, rgba(111, 159, 232, 0.20), transparent 60%),
-  radial-gradient(760px 520px at 18% 96%, rgba(46, 107, 198, 0.18), transparent 58%),
-  linear-gradient(155deg, #141824 0%, #0d1018 48%, #0a0c12 100%)`;
+const PANEL_WIDTH = 456;
 
-// Side-panel-on-the-right framing: the app column sits at its real panel width
-// with a neutral backdrop where the page would be.
-const LIST_FRAME = `
-  html, body, #root { height: 100%; }
+const SHOWCASE_CSS = `
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: #101216;
+    overflow: hidden;
+  }
   body {
-    margin: 0; display: flex; align-items: stretch; overflow: hidden;
-    background: #0a0c12;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) ${PANEL_WIDTH}px;
+    align-items: center;
+    gap: 56px;
+    padding: 44px 64px;
+    box-sizing: border-box;
   }
-  #root { position: relative; z-index: 1; flex: 1; }
+  #nd-stage {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 100%;
+    max-height: 696px;
+    padding: 16px 0;
+    box-sizing: border-box;
+    color: #eceef1;
+    font-family: var(--font-ui);
+  }
+  .nd-stage-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15px;
+    font-weight: 620;
+    letter-spacing: -0.015em;
+    color: #eceef1;
+  }
+  .nd-stage-brand img {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    display: block;
+  }
+  .nd-stage-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    max-width: 560px;
+  }
+  .nd-stage-title {
+    margin: 0;
+    font-size: 42px;
+    font-weight: 650;
+    line-height: 1.08;
+    letter-spacing: -0.032em;
+    color: #f5f6f8;
+    text-wrap: balance;
+  }
+  .nd-stage-desc {
+    margin: 0;
+    font-size: 17px;
+    line-height: 1.52;
+    color: #a1a7b3;
+    max-width: 500px;
+    text-wrap: pretty;
+  }
+  .nd-stage-foot {
+    font-size: 13px;
+    color: #767d8b;
+    letter-spacing: -0.005em;
+  }
+  #root {
+    width: ${PANEL_WIDTH}px;
+    height: 712px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid #2b2f37;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+    background: var(--bg);
+  }
   #root .app {
-    width: ${PANEL_WIDTH}px; min-width: ${PANEL_WIDTH}px;
-    margin-left: auto; border-left: 1px solid rgba(111, 159, 232, 0.30);
-    box-shadow: -24px 0 60px rgba(0, 0, 0, 0.45);
-  }
-  body::before {
-    content: ""; position: fixed; inset: 0; z-index: 0;
-    background: ${BACKDROP_CSS};
+    width: 100%;
+    height: 100%;
   }
 `;
 
-// Centered panel framing for the wide, short promo tiles.
-const PROMO_FRAME = `
-  html, body, #root { height: 100%; }
-  body { margin: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  #root { width: 100%; position: relative; z-index: 1; }
-  #root .app {
-    width: ${PANEL_WIDTH}px; min-width: ${PANEL_WIDTH}px; margin: 0 auto;
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
-    border-left: 1px solid rgba(111, 159, 232, 0.30);
-    border-right: 1px solid rgba(111, 159, 232, 0.30);
+const LARGE_PROMO_CSS = `
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: #101216;
+    overflow: hidden;
   }
-  body::before {
-    content: ""; position: fixed; inset: 0; z-index: 0;
-    background: ${BACKDROP_CSS};
+  body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 432px;
+    align-items: center;
+    gap: 40px;
+    padding: 36px 44px;
+    box-sizing: border-box;
+  }
+  #nd-stage {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 100%;
+    max-height: 588px;
+    padding: 10px 0;
+    box-sizing: border-box;
+    font-family: var(--font-ui);
+  }
+  .nd-stage-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 14px;
+    font-weight: 620;
+    letter-spacing: -0.015em;
+    color: #eceef1;
+  }
+  .nd-stage-brand img {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    display: block;
+  }
+  .nd-stage-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .nd-stage-title {
+    margin: 0;
+    font-size: 33px;
+    font-weight: 650;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    color: #f5f6f8;
+    text-wrap: balance;
+  }
+  .nd-stage-desc {
+    margin: 0;
+    font-size: 14.5px;
+    line-height: 1.5;
+    color: #a1a7b3;
+    text-wrap: pretty;
+  }
+  .nd-stage-foot {
+    font-size: 12px;
+    color: #767d8b;
+  }
+  #root {
+    width: 432px;
+    height: 604px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid #2b2f37;
+    box-shadow: 0 20px 54px rgba(0, 0, 0, 0.5);
+    background: var(--bg);
+  }
+  #root .app {
+    width: 100%;
+    height: 100%;
+  }
+`;
+
+const SMALL_PROMO_CSS = `
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: #101216;
+    overflow: hidden;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: 18px 22px 0;
+    box-sizing: border-box;
+    gap: 13px;
+  }
+  #nd-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-family: var(--font-ui);
+  }
+  .nd-stage-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #a1a7b3;
+    letter-spacing: -0.01em;
+  }
+  .nd-stage-brand img {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    display: block;
+  }
+  .nd-stage-title {
+    margin: 0;
+    font-size: 20.5px;
+    font-weight: 650;
+    line-height: 1.18;
+    letter-spacing: -0.025em;
+    color: #f5f6f8;
+    max-width: 310px;
+  }
+  .nd-stage-desc, .nd-stage-foot {
+    display: none;
+  }
+  #root {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    border-radius: 10px 10px 0 0;
+    overflow: hidden;
+    border: 1px solid #2b2f37;
+    border-bottom: none;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    background: var(--bg);
+  }
+  #root .app {
+    width: 100%;
+    height: 360px;
+  }
+  #root .app-header,
+  #root .filter-bar,
+  #root .stats-footer {
+    display: none !important;
   }
 `;
 
@@ -75,10 +268,9 @@ if (!fs.existsSync(path.join(DIST, "manifest.json"))) {
 }
 
 function startServer() {
-  const child = spawn("python3", ["-m", "http.server", String(PORT), "--directory", FIXTURES], {
+  return spawn("python3", ["-m", "http.server", String(PORT), "--directory", FIXTURES], {
     stdio: "ignore",
   });
-  return child;
 }
 
 async function waitForServiceWorker(context, page) {
@@ -105,10 +297,68 @@ async function setSearch(page, value) {
   await page.evaluate((v) => {
     const input = document.querySelector(".search-input");
     if (!input) return;
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    ).set;
     setter.call(input, v);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }, value);
+}
+
+async function mountStage(page, css, { title, desc, foot }) {
+  await page.evaluate(
+    ({ cssText, heading, description, footer }) => {
+      let styleEl = document.getElementById("nd-showcase-style");
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "nd-showcase-style";
+        document.head.appendChild(styleEl);
+      }
+      styleEl.textContent = cssText;
+
+      let stage = document.getElementById("nd-stage");
+      if (!stage) {
+        stage = document.createElement("aside");
+        stage.id = "nd-stage";
+        document.body.insertBefore(stage, document.getElementById("root"));
+      }
+      stage.innerHTML = "";
+
+      const brand = document.createElement("div");
+      brand.className = "nd-stage-brand";
+      const img = document.createElement("img");
+      img.src = "icons/icon-48.png";
+      img.alt = "";
+      const brandText = document.createElement("span");
+      brandText.textContent = "Network Decoder";
+      brand.append(img, brandText);
+
+      const copy = document.createElement("div");
+      copy.className = "nd-stage-copy";
+      const h1 = document.createElement("h1");
+      h1.className = "nd-stage-title";
+      h1.textContent = heading;
+      copy.appendChild(h1);
+
+      if (description) {
+        const p = document.createElement("p");
+        p.className = "nd-stage-desc";
+        p.textContent = description;
+        copy.appendChild(p);
+      }
+
+      stage.append(brand, copy);
+
+      if (footer) {
+        const footEl = document.createElement("div");
+        footEl.className = "nd-stage-foot";
+        footEl.textContent = footer;
+        stage.appendChild(footEl);
+      }
+    },
+    { cssText: css, heading: title, description: desc, footer: foot }
+  );
 }
 
 async function waitForRows(page, min = 1) {
@@ -142,8 +392,7 @@ try {
     deviceScaleFactor: 1,
     args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`],
   });
-  // The demo uses fake tracker ids. Keep its synthetic beacons from reaching
-  // real analytics vendors while preserving the page-side capture hooks.
+
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (
@@ -157,8 +406,6 @@ try {
     return route.abort();
   });
 
-  // 1) Resolve the extension id from the background service worker (it starts
-  //    on extension load, so a plain page is enough to observe it).
   const boot = await context.newPage();
   const sw = await waitForServiceWorker(context, boot);
   if (!sw) {
@@ -166,11 +413,6 @@ try {
   }
   const extId = new URL(sw.url()).host;
 
-  // 2) Open the side panel page as a tab and enable full capture + dark theme
-  //    BEFORE any other tab becomes active. The worker's onActivated handler
-  //    clears a tab's captured history whenever the active tab changes unless
-  //    recordAllTabs is already on, so the demo tab must never activate while
-  //    capture scope is still tab-only.
   const panel = await context.newPage();
   await panel.goto(`chrome-extension://${extId}/sidepanel.html`, { waitUntil: "load" });
   await panel.evaluate(() =>
@@ -184,76 +426,90 @@ try {
 
   const idleMs = Number(process.env.SMOKE_IDLE_MS || 0);
   if (Number.isFinite(idleMs) && idleMs > 0) {
-    console.log(`waiting ${idleMs}ms for the service worker to go idle`);
     await panel.waitForTimeout(idleMs);
-    const activeExtensionWorkers = context
-      .serviceWorkers()
-      .filter((worker) => new URL(worker.url()).host === extId);
-    if (activeExtensionWorkers.length > 0) {
-      console.warn(
-        "Playwright still exposes the extension worker; this run cannot confirm idle suspension."
-      );
-    } else {
-      console.log("extension service worker is idle; triggering page-load capture");
-    }
   }
 
-  // 3) Now open the demo page: recordAllTabs is on, so its activations and
-  //    navigation never clear capture. The beacons wake/warm the worker and
-  //    are recorded against the demo tab.
   const demo = await context.newPage();
-  await demo.goto(`http://localhost:${PORT}/demo-traffic.html`, { waitUntil: "domcontentloaded" });
+  await demo.goto(`http://localhost:${PORT}/demo-traffic.html`, {
+    waitUntil: "domcontentloaded",
+  });
   await demo.waitForTimeout(2600);
 
-  // 4) Bring the panel back to the front (its activation is a no-op for
-  //    capture now that recordAllTabs is on) and wait for the captured rows.
   await panel.bringToFront();
-  const rows = await waitForRows(panel, 4);
+  const rows = await waitForRows(panel, 5);
   console.log(`panel ready with ${rows} request rows`);
-  await panel.waitForTimeout(700);
+  await panel.waitForTimeout(600);
 
-  // 5) Listing screenshot: full grouped list.
-  await panel.addStyleTag({ content: LIST_FRAME });
-  await panel.waitForTimeout(400);
+  // 1) Screenshot 1 (1280x800): Live multi-platform stream + GTG detection.
+  await mountStage(panel, SHOWCASE_CSS, {
+    title: "Every marketing request, decoded as you browse.",
+    desc: "See GA4, Meta, Google Ads, TikTok, and first-party Google Tag Gateway hits live in your Chrome side panel.",
+    foot: "22 platforms supported · Decoded 100% locally in your browser",
+  });
+  await panel.waitForTimeout(450);
   await panel.screenshot({ path: path.join(OUT, "screenshot-1-main.png") });
 
-  // 6) Listing screenshot: active search filter.
-  await setSearch(panel, "purchase");
-  await panel.waitForTimeout(500);
+  // 2) Screenshot 2 (1280x800): Filtered cross-platform conversion check.
+  await setSearch(panel, "214.5");
+  await mountStage(panel, SHOWCASE_CSS, {
+    title: "Verify conversions across platforms in one search.",
+    desc: "Filter by value, event name, or ID to confirm GA4, Meta, and Google Ads fire matching totals without duplicate pings.",
+    foot: "Instant search across event names, pixel IDs, and decoded parameters",
+  });
+  await panel.waitForTimeout(450);
   await panel.screenshot({ path: path.join(OUT, "screenshot-2-filtered.png") });
 
-  // 7) Detail screenshot: GA4 purchase with ecommerce items decoded.
+  // 3) Screenshot 3 (1280x800): Decoded purchase detail with line-item prices.
   await setSearch(panel, "");
-  await panel.waitForTimeout(500);
+  await panel.waitForTimeout(400);
   const purchaseRow = panel
     .locator(".request-row")
     .filter({ has: panel.locator(".row-sub", { hasText: "GA4" }) })
-    .filter({ has: panel.locator(".row-event", { hasText: /purchase/i }) });
-  const purchaseRowCount = await purchaseRow.count();
-  console.log(`matching purchase rows: ${purchaseRowCount}`);
-  if (purchaseRowCount === 0) {
-    const rowTexts = await panel.locator(".request-row").allTextContents();
-    console.log("available rows:", rowTexts);
+    .filter({ has: panel.locator(".row-event", { hasText: /^purchase$/i }) });
+  if ((await purchaseRow.count()) === 0) {
     throw new Error("No GA4 purchase row found.");
   }
   await purchaseRow.first().click();
   await panel.waitForSelector(".detail");
-  await panel.waitForTimeout(700);
+  await mountStage(panel, SHOWCASE_CSS, {
+    title: "Line items, totals, and parameter docs built in.",
+    desc: "Inspect transaction totals, product SKUs, quantities, and official parameter definitions without reading raw query strings.",
+    foot: "Typed parameters · Ecommerce breakdown · JSON & CSV export",
+  });
+  await panel.evaluate(() => {
+    const body = document.querySelector(".detail-body");
+    if (body) body.scrollTop = 126;
+  });
+  await panel.waitForTimeout(500);
   await panel.screenshot({ path: path.join(OUT, "screenshot-3-detail.png") });
 
-  // 8) Promo tiles: centered panel on the same backdrop.
-  const promoDefinitions = [
-    { name: "promo-tile-small.png", width: 440, height: 280 },
-    { name: "promo-tile-large.png", width: 920, height: 680 },
-  ];
-  for (const promo of promoDefinitions) {
-    await panel.setViewportSize({ width: promo.width, height: promo.height });
-    await panel.addStyleTag({ content: PROMO_FRAME });
-    await panel.reload({ waitUntil: "load" });
-    await waitForRows(panel, 1);
-    await panel.waitForTimeout(600);
-    await panel.screenshot({ path: path.join(OUT, promo.name) });
-  }
+  // 4) Large promo tile (920x680): clean two-column overview.
+  await panel.setViewportSize({ width: 920, height: 680 });
+  await panel.reload({ waitUntil: "load" });
+  await waitForRows(panel, 4);
+  await mountStage(panel, LARGE_PROMO_CSS, {
+    title: "Marketing requests, decoded live.",
+    desc: "GA4, Meta, Google Ads, TikTok, and 18+ analytics platforms parsed locally in your Chrome side panel.",
+    foot: "No servers · No accounts · Zero telemetry",
+  });
+  await panel.waitForTimeout(500);
+  await panel.screenshot({ path: path.join(OUT, "promo-tile-large.png") });
+
+  // 5) Small promo tile (440x280): concise title + live decoded rows.
+  await panel.setViewportSize({ width: 440, height: 280 });
+  await panel.reload({ waitUntil: "load" });
+  await waitForRows(panel, 4);
+  await mountStage(panel, SMALL_PROMO_CSS, {
+    title: "Decode GA4, Meta & TikTok requests live.",
+    desc: "",
+    foot: "",
+  });
+  await panel.evaluate(() => {
+    const list = document.querySelector(".request-list");
+    if (list) list.scrollTop = 138;
+  });
+  await panel.waitForTimeout(500);
+  await panel.screenshot({ path: path.join(OUT, "promo-tile-small.png") });
 
   console.log(`Saved screenshots to ${OUT}`);
 } catch (err) {

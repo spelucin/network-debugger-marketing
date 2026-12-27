@@ -14,14 +14,14 @@ and details if the extension changes after a release.
 
   Network Decoder intercepts the marketing beacons your browser fires on every page: page views, purchases, sign-ups and more, decoded into human-readable events. No DevTools archaeology.
 
-  - Live capture — tracking calls shown as you browse, including page-load pixel configs and SDK loader scripts
-  - Decoded events — raw query params and request bodies parsed into typed parameters
+  - Live capture — tracking calls shown as you browse, including page-load pixel configs, SDK loader scripts, and first-party Google Tag Gateway endpoints
+  - Decoded events — raw query params and request bodies parsed into typed parameters across 22 platforms
   - Parameter docs inline — known parameters linked to the official platform docs; unknown ones flagged as custom
-  - Ecommerce breakdown — items, transaction ids, value and currency pulled out of purchase-style events
+  - Ecommerce breakdown — line items, unit prices, quantities, shipping, transaction ids, value and currency pulled out of purchase-style events
   - Recording scopes — transient capture-only by default; opt-in to record the current tab or every tab, with a retention limit
-  - Export — copy or download captured requests
+  - Export — copy decoded parameters or download captured sessions as JSON or CSV
 
-  Supported platforms: GA4, Google Ads, Meta, TikTok, Google Tag Manager, Microsoft Clarity, Amplitude, Mixpanel, Matomo, LinkedIn, Reddit, Pinterest, Bing, Twitter/X, Snapchat, Adobe, Segment, Heap, Criteo, HubSpot, Hotjar, Piwik, Optimizely, and YouTube.
+  Supported platforms: GA4 (including Google Tag Gateway), Google Ads, Google Tag Manager, Meta, TikTok, Microsoft Clarity, Amplitude, Mixpanel, Matomo, LinkedIn, Reddit, Pinterest, Bing, Twitter/X, Snapchat, Adobe (AppMeasurement & Web SDK), Segment, Tealium, Heap, Criteo, HubSpot, Hotjar, and Universal Analytics.
 
   Matching request details are decoded locally and kept in temporary browser-session storage. Network Decoder does not send captured data to the developer or third parties. No backend, accounts, or telemetry.
 
@@ -38,10 +38,10 @@ developer or third parties, sell it, or use it for advertising.
 
 ## Listing assets checklist
 
-- [x] Screenshot #1 (1280×800) — side panel decoding GA4 page_view with ecommerce items
-- [x] Screenshot #2 (1280×800) — request list with filters and platform columns
-- [x] Screenshot #3 (1280×800) — event detail view showing typed parameters + docs link
-- [x] Small promo tile (440×280)
+- [x] Screenshot #1 (1280×800) — live multi-platform stream with GA4, Google Tag Gateway (`GTG`), Meta, Google Ads, and TikTok
+- [x] Screenshot #2 (1280×800) — cross-platform conversion verification with reconciled search count
+- [x] Screenshot #3 (1280×800) — GA4 purchase detail view with typed parameters, inline docs, and decoded line-item prices & quantities
+- [x] Small promo tile (440×280) & large promo tile (920×680)
 - [ ] Publish `docs/` with GitHub Pages and verify the privacy policy URL is publicly accessible
 - [ ] Add that privacy policy URL and complete the Dashboard Privacy practices declarations
 - [ ] Complete Store listing, support URL, distribution, and permission justifications
