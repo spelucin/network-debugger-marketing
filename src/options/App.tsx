@@ -7,6 +7,13 @@ import { Switch } from "../sidepanel/components/Switch";
 import { Segmented } from "../sidepanel/components/Segmented";
 
 const WATCH_DOMAINS = watchDomains();
+const VERSION = (() => {
+  try {
+    return chrome.runtime.getManifest().version;
+  } catch {
+    return "";
+  }
+})();
 
 export function App() {
   const [settings, setSettings] = useState<CaptureSettings>(DEFAULT_SETTINGS);
@@ -54,7 +61,7 @@ export function App() {
       <div className="options-card">
         <h1>Network Decoder</h1>
         <p className="options-tag">
-          Marketing request debugger · v1.5.0
+          Marketing request debugger{VERSION ? ` · v${VERSION}` : ""}
         </p>
 
         <h2>Capture</h2>
@@ -62,7 +69,8 @@ export function App() {
           <span>
             Capture network requests
             <small>
-              On by default. When paused, new requests are not stored.
+              On by default. When paused, matching requests are checked but not
+              stored.
             </small>
           </span>
           <Switch
@@ -105,7 +113,10 @@ export function App() {
         <div className="options-row">
           <span>
             Retained requests
-            <small>Older requests are dropped beyond this limit.</small>
+            <small>
+              Older requests are dropped beyond this limit or the session
+              storage safety cap.
+            </small>
           </span>
           <input
             type="number"
@@ -139,8 +150,11 @@ export function App() {
 
         <h2>Watched domains</h2>
         <p className="options-body">
-          The extension only reads requests sent to these hosts. Nothing else is
-          observed.
+          A page script checks request and resource URLs locally on HTTP and
+          HTTPS pages, since a site can send tracking traffic to its own
+          domain. Only requests matching supported tracking patterns are
+          passed to the extension. Page text, cookies, and response contents
+          are not read.
         </p>
         <div className="domain-list">
           {WATCH_DOMAINS.map((d) => (
@@ -152,9 +166,12 @@ export function App() {
 
         <h2>Privacy</h2>
         <p className="options-body">
-          Captured network data stays in your browser and is never sent to a
-          server. There are no analytics, no telemetry, and no accounts.
-          Parsing and decoding all run locally.
+          While capture is on, matching request URLs, methods, query parameters,
+          and available request bodies are decoded locally and kept in temporary
+          browser session storage. URL checks continue while paused, but those
+          requests are not stored. Network Decoder never sends captured data to
+          the developer or third parties. There are no accounts, analytics, or
+          telemetry.
         </p>
       </div>
     </div>

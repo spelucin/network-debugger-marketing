@@ -10,6 +10,14 @@ interface Props {
 }
 
 export function SettingsOverlay({ settings, onUpdate, onClose }: Props) {
+  const version = (() => {
+    try {
+      return chrome.runtime.getManifest().version;
+    } catch {
+      return "";
+    }
+  })();
+
   return (
     <div className="overlay" onClick={onClose}>
       <div className="overlay-panel" onClick={(e) => e.stopPropagation()}>
@@ -23,7 +31,7 @@ export function SettingsOverlay({ settings, onUpdate, onClose }: Props) {
         <div className="settings-body">
           <Setting
             label="Capture"
-            hint="On by default. When paused, new requests are not stored."
+            hint="On by default. When paused, matching requests are checked but not stored."
           >
             <Switch
               checked={settings.captureEnabled}
@@ -54,7 +62,10 @@ export function SettingsOverlay({ settings, onUpdate, onClose }: Props) {
             />
           </Setting>
 
-          <Setting label="Retained requests" hint="Older requests are dropped beyond this limit.">
+          <Setting
+            label="Retained requests"
+            hint="Older requests are dropped beyond this limit or the session storage safety cap."
+          >
             <input
               type="number"
               min={100}
@@ -87,16 +98,23 @@ export function SettingsOverlay({ settings, onUpdate, onClose }: Props) {
           <div className="privacy-note">
             <div className="privacy-title">Privacy</div>
             <p>
-              Captured network data stays in your browser and is never sent to
-              a server. There are no analytics, no telemetry, and no accounts.
+              Page scripts check URLs for supported tracking requests. While
+              capture is on, matching URLs and available request bodies are
+              decoded locally and kept in temporary browser session storage.
+              URL checks continue while paused, but those requests are not
+              stored. Page text, cookies, and response contents are not read.
             </p>
             <p>
-              Parsing and decoding all run locally. Requests are read only from
-              those marketing endpoints, and only while capture is enabled.
+              Captured data is never sent to the developer or third parties.
+              Capture is on by default; the view resets on navigation unless
+              you opt into recording. The extension has no accounts, analytics,
+              or telemetry.
             </p>
           </div>
 
-          <div className="about-note">Network Decoder v1.5.0</div>
+          <div className="about-note">
+            Network Decoder{version ? ` v${version}` : ""}
+          </div>
         </div>
       </div>
     </div>

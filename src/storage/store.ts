@@ -56,6 +56,20 @@ export function clearStorage(): Promise<void> {
 export function createFlusher<T>(write: (value: T) => Promise<void>, delayMs = 250) {
   let current: T | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let writes: Promise<void> = Promise.resolve();
+
+  function enqueueWrite(value: T): Promise<void> {
+    const task = writes.then(() => write(value));
+    writes = task.catch(() => undefined);
+    return task;
+  }
+
+  function cancelTimer() {
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  }
 
   function schedule() {
     if (timer) return;
@@ -63,7 +77,11 @@ export function createFlusher<T>(write: (value: T) => Promise<void>, delayMs = 2
       timer = undefined;
       const value = current;
       current = undefined;
-      if (value !== undefined) void write(value);
+      if (value !== undefined) {
+        void enqueueWrite(value).catch((error) => {
+          console.error("[Network Decoder] request persistence failed:", error);
+        });
+      }
     }, delayMs);
   }
 
@@ -73,13 +91,18 @@ export function createFlusher<T>(write: (value: T) => Promise<void>, delayMs = 2
       schedule();
     },
     async flushNow() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = undefined;
-      }
+      cancelTimer();
       const value = current;
       current = undefined;
-      if (value !== undefined) await write(value);
+      if (value !== undefined) await enqueueWrite(value);
+      else await writes;
+    },
+    async clearAndRun(action: () => Promise<void>) {
+      cancelTimer();
+      current = undefined;
+      const task = writes.then(action);
+      writes = task.catch(() => undefined);
+      await task;
     },
   };
 }

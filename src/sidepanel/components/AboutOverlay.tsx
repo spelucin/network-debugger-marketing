@@ -34,8 +34,9 @@ export function AboutOverlay({ onClose }: Props) {
               requests your browser sends, in real time as you browse. It
               watches {ENDPOINT_COUNT} known endpoints across 20+ platforms —
               Google Analytics 4, Meta Pixel, TikTok, Google Ads, and more —
-              and turns each opaque beacon into readable events. Everything
-              stays local: no servers, no telemetry.
+              and turns each opaque beacon into readable events. Matching
+              request details stay in temporary browser session storage and
+              are never sent to the developer or third parties.
             </p>
           </section>
 

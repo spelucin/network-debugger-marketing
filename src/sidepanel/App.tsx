@@ -84,25 +84,6 @@ export function App() {
     return () => mq.removeEventListener("change", apply);
   }, [settings.theme]);
 
-  // Keep the background service worker alive for as long as the panel is
-  // open, so a freshly-awoken worker never misses the burst of tracking that
-  // fires when a page loads.
-  useEffect(() => {
-    let port: chrome.runtime.Port | undefined;
-    try {
-      port = chrome.runtime.connect({ name: "nd-keepalive" });
-    } catch {
-      // Some contexts reject connecting; capture still works on the next wake.
-    }
-    return () => {
-      try {
-        port?.disconnect();
-      } catch {
-        // ignore
-      }
-    };
-  }, []);
-
   const filtered = useMemo(
     () => filterRequests(visibleRequests, filters),
     [visibleRequests, filters]

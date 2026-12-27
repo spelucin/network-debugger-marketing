@@ -9,7 +9,6 @@ import {
   type MarketingRequest,
 } from "../core/types";
 import { resolveParser } from "../parsers";
-import { syncKeepalive } from "./keepalive";
 import { CaptureObserver } from "./capture-stats";
 import { STATIC_ASSET_RE } from "../shared/detection/url-patterns";
 import { identifySdkScript } from "../shared/detection/script-loads";
@@ -46,6 +45,27 @@ let activeTabId: number | undefined = undefined;
 let captureObserver = new CaptureObserver();
 
 const flushRequests = createFlusher(saveRequests, 250);
+// Keep session storage well below Chrome's fixed 10 MiB storage.session quota.
+// unlimitedStorage does not change the session-area quota.
+const MAX_SESSION_REQUEST_BYTES = 7 * 1024 * 1024;
+let retainedRequestBytes = 0;
+
+function estimateRequestStorageBytes(request: MarketingRequest): number {
+  try {
+    // JSON characters are counted as UTF-16 code units, with headroom for the
+    // in-memory object representation and storage keys.
+    return JSON.stringify(request).length * 2 + 256;
+  } catch {
+    return MAX_SESSION_REQUEST_BYTES + 1;
+  }
+}
+
+function measureRetainedRequests(): number {
+  return requests.reduce(
+    (total, request) => total + estimateRequestStorageBytes(request),
+    0
+  );
+}
 
 // Trailing-edge debounce that always writes the LATEST requested count. A
 // page-load burst schedules many updates within 400ms; coalescing keeps one
@@ -69,9 +89,20 @@ function scheduleBadge(count: number) {
 
 function trimRequests() {
   const limit = Math.max(100, settings.retainLimit || 5000);
-  if (requests.length > limit) {
-    requests.splice(0, requests.length - limit);
+  let changed = false;
+  while (
+    requests.length > limit ||
+    retainedRequestBytes > MAX_SESSION_REQUEST_BYTES
+  ) {
+    const removed = requests.shift();
+    if (!removed) break;
+    retainedRequestBytes = Math.max(
+      0,
+      retainedRequestBytes - estimateRequestStorageBytes(removed)
+    );
+    changed = true;
   }
+  return changed;
 }
 
 /** The requests the panel should show given the current recording scope. */
@@ -84,8 +115,12 @@ function visibleRequests(): MarketingRequest[] {
 /** Drop every request captured for a single tab. */
 function clearTabRequests(tabId: number) {
   requests = requests.filter((r) => r.tabId !== tabId);
+  retainedRequestBytes = measureRetainedRequests();
   captureObserver.forgetTab(tabId);
-  void flushRequests.flushNow();
+  flushRequests.push(requests);
+  void flushRequests.flushNow().catch((error) => {
+    console.error("[Network Decoder] request persistence failed:", error);
+  });
   scheduleBadge(visibleRequests().length);
 }
 
@@ -205,6 +240,7 @@ function processRequest(details: chrome.webRequest.WebRequestBodyDetails) {
     }
 
     requests.push(marketing);
+    retainedRequestBytes += estimateRequestStorageBytes(marketing);
     trimRequests();
     flushRequests.push(requests);
     scheduleBadge(visibleRequests().length);
@@ -430,9 +466,10 @@ async function handleMessage(
       return { ok: true, requests };
     case "clear-capture":
       requests = [];
+      retainedRequestBytes = 0;
       captureObserver = new CaptureObserver();
-      await clearStorage();
-      void chrome.action.setBadgeText({ text: "" }).catch(() => undefined);
+      await flushRequests.clearAndRun(clearStorage);
+      scheduleBadge(visibleRequests().length);
       return { ok: true, requests };
     case "clear-tab":
       clearTabRequests(message.tabId);
@@ -440,7 +477,6 @@ async function handleMessage(
     case "set-capture-enabled": {
       settings = { ...settings, captureEnabled: message.enabled };
       await saveSettings(settings);
-      syncKeepalive(settings.captureEnabled);
       scheduleBadge(visibleRequests().length);
       return { ok: true, settings };
     }
@@ -457,7 +493,12 @@ async function handleMessage(
     case "set-settings": {
       settings = { ...settings, ...message.settings };
       await saveSettings(settings);
-      syncKeepalive(settings.captureEnabled);
+      if (message.settings.retainLimit !== undefined && trimRequests()) {
+        flushRequests.push(requests);
+        void flushRequests.flushNow().catch((error) => {
+          console.error("[Network Decoder] request persistence failed:", error);
+        });
+      }
       scheduleBadge(visibleRequests().length);
       return { ok: true, settings };
     }
@@ -538,8 +579,9 @@ async function init() {
       loadRequests(),
     ]);
     settings = storedSettings;
-    syncKeepalive(settings.captureEnabled);
     requests = storedRequests;
+    retainedRequestBytes = measureRetainedRequests();
+    if (trimRequests()) flushRequests.push(requests);
   } catch (error) {
     // Hydration must never brick capture: fall back to defaults so the
     // worker keeps serving snapshots and processing requests.
@@ -592,7 +634,6 @@ try {
 }
 registerWebRequest();
 registerMessaging();
-syncKeepalive(settings.captureEnabled);
 void init();
 
 chrome.tabs.onActivated.addListener((info) => {
@@ -610,16 +651,6 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 });
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId !== chrome.windows.WINDOW_ID_NONE) void refreshActiveTab();
-});
-
-// A connected Port (e.g. from the always-open side panel) keeps this service
-// worker alive, so tracking fired while the panel is open is never affected
-// by an idle suspension.
-const keepAlivePorts = new Set<chrome.runtime.Port>();
-chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== "nd-keepalive") return;
-  keepAlivePorts.add(port);
-  port.onDisconnect.addListener(() => keepAlivePorts.delete(port));
 });
 
 chrome.runtime.onInstalled.addListener(() => {

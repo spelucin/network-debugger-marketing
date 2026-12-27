@@ -4,9 +4,6 @@ type Listener = (...args: any[]) => any;
 
 const listeners: Record<string, Listener> = {};
 const pendingStorageGets: Array<(value: Record<string, unknown>) => void> = [];
-const platformInfo = vi.fn(() => Promise.resolve({ os: "mac" }));
-const alarmsCreate = vi.fn();
-const alarmListeners: Listener[] = [];
 const installedListeners: Listener[] = [];
 const setBadgeText = vi.fn(async () => undefined);
 const setBadgeBackgroundColor = vi.fn(async () => undefined);
@@ -24,16 +21,10 @@ const setBadgeBackgroundColor = vi.fn(async () => undefined);
     onChanged: { addListener: () => undefined, removeListener: () => undefined },
   },
   runtime: {
-    getPlatformInfo: platformInfo,
-    getManifest: () => ({ version: "1.5.0", permissions: ["webRequest"] }),
+    getManifest: () => ({ version: "1.6.1", permissions: ["webRequest"] }),
     onMessage: { addListener: (fn: Listener) => (listeners.message = fn) },
-    onConnect: { addListener: () => undefined },
     onInstalled: { addListener: (fn: Listener) => installedListeners.push(fn) },
     onStartup: { addListener: () => undefined },
-  },
-  alarms: {
-    create: alarmsCreate,
-    onAlarm: { addListener: (fn: Listener) => alarmListeners.push(fn) },
   },
   webRequest: {
     onBeforeRequest: {
@@ -99,68 +90,6 @@ describe("background cold-start buffering", () => {
     expect(snapshot.ok).toBe(true);
     expect(snapshot.snapshot?.requests).toHaveLength(1);
     expect(snapshot.snapshot?.requests[0]?.eventName).toBe("page_view");
-  });
-});
-
-describe("background keepalive", () => {
-  beforeEach(() => {
-    vi.resetModules();
-    platformInfo.mockClear();
-    alarmsCreate.mockClear();
-    alarmListeners.length = 0;
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  function setCapture(enabled: boolean): Promise<unknown> {
-    return new Promise((resolve) => {
-      listeners["message"]!({ type: "set-capture-enabled", enabled }, {}, resolve);
-    });
-  }
-
-  it("registers the backup alarm on boot", async () => {
-    await import("./index");
-    expect(alarmsCreate).toHaveBeenCalledWith("nd-keepalive", {
-      periodInMinutes: 0.5,
-    });
-  });
-
-  it("pings a chrome API every 20s to hold the worker open", async () => {
-    vi.useFakeTimers();
-    await import("./index");
-    expect(platformInfo).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(platformInfo).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(40_000);
-    expect(platformInfo).toHaveBeenCalledTimes(4);
-  });
-
-  it("stops pinging when capture is disabled and resumes when re-enabled", async () => {
-    vi.useFakeTimers();
-    await import("./index");
-
-    await setCapture(false);
-    const callsAtDisable = platformInfo.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(platformInfo.mock.calls.length).toBe(callsAtDisable);
-
-    await setCapture(true);
-    expect(platformInfo.mock.calls.length).toBe(callsAtDisable + 1);
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(platformInfo.mock.calls.length).toBe(callsAtDisable + 2);
-  });
-
-  it("ignores the backup alarm while capture is disabled", async () => {
-    vi.useFakeTimers();
-    await import("./index");
-    await setCapture(false);
-
-    const callsAtDisable = platformInfo.mock.calls.length;
-    for (const fire of alarmListeners) fire({ name: "nd-keepalive" });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(platformInfo.mock.calls.length).toBe(callsAtDisable);
   });
 });
 
@@ -321,6 +250,26 @@ describe("main-world ingestion", () => {
     const snapshot = await getSnapshot();
     expect(snapshot.snapshot?.requests).toHaveLength(1);
     expect(snapshot.snapshot?.requests[0]?.method).toBe("POST");
+  });
+
+  it("keeps large capture sessions below the session-storage safety budget", async () => {
+    await import("./index");
+    flushStorage();
+
+    const bodyText =
+      "v=2&tid=G-ABC123&en=page_view&cid=1.2&sid=1&custom=" + "x".repeat(500_000);
+    for (let i = 0; i < 8; i += 1) {
+      await sendMainWorld({
+        kind: "beacon",
+        method: "POST",
+        url: `${GA_URL}&request=${i}`,
+        bodyText,
+      });
+    }
+
+    const snapshot = await getSnapshot();
+    expect(snapshot.snapshot?.requests.length).toBeGreaterThan(0);
+    expect(snapshot.snapshot?.requests.length).toBeLessThan(8);
   });
 
   it("drops the webRequest duplicate of a page-hooked call", async () => {
