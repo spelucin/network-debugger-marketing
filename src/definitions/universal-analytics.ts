@@ -25,7 +25,7 @@ export const UA_DEFINITIONS: ParameterDefinition[] = [
   define("ts", "Transaction Shipping", "Shipping cost of the transaction.", "standard", { type: "number", documentationUrl: UA_DOCS }),
   define("tt", "Transaction Tax", "Tax cost of the transaction.", "standard", { type: "number", documentationUrl: UA_DOCS }),
   define("ta", "Transaction Affiliation", "Store or affiliation of the transaction.", "standard", { documentationUrl: UA_DOCS }),
-  define("cu", "Currency Code", "Currency of the transaction, as an ISO 4217 code.", "standard", { type: "currency", documentationUrl: UA_DOCS }),
+  define("cu", "Currency Code", "Currency of the transaction, as an ISO 4217 code.", "standard", { documentationUrl: UA_DOCS }),
   define("in", "Item Name", "Name of the item in the order.", "ecommerce", { documentationUrl: UA_DOCS }),
   define("ip", "Item Price", "Price of the item.", "ecommerce", { type: "number", documentationUrl: UA_DOCS }),
   define("iq", "Item Quantity", "Quantity of the item.", "ecommerce", { type: "number", documentationUrl: UA_DOCS }),

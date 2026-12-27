@@ -5,7 +5,7 @@ const docs = GA4_DOCS;
 /** GA4 standard & recommended event parameters (both `ep.*`/`epn.*` names and bare names). */
 export const GA4_DEFINITIONS: ParameterDefinition[] = [
   define("value", "Value", "Numeric value associated with the event. For ecommerce events this is commonly the monetary value of the transaction.", "standard", { type: "number", documentationUrl: docs }),
-  define("currency", "Currency", "Currency of the value, as a 3-letter ISO 4217 code (e.g. USD, EUR).", "standard", { type: "currency", documentationUrl: docs }),
+  define("currency", "Currency", "Currency of the value, as a 3-letter ISO 4217 code (e.g. USD, EUR).", "standard", { documentationUrl: docs }),
   define("transaction_id", "Transaction ID", "A unique identifier for the transaction. Used by Google to identify duplicate events.", "standard", { type: "id", documentationUrl: docs }),
   define("items", "Items", "The items involved in the event, as a list of item objects.", "ecommerce", { type: "json", documentationUrl: docs }),
   define("coupon", "Coupon", "The coupon code used during a transaction.", "standard", { documentationUrl: docs }),

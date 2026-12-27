@@ -5,7 +5,7 @@ const docs = TIKTOK_DOCS;
 /** TikTok Pixel event properties (found inside the `properties` object of the payload). */
 export const TIKTOK_DEFINITIONS: ParameterDefinition[] = [
   define("value", "Value", "The monetary value of the event, e.g. 129.90.", "standard", { type: "number", documentationUrl: docs }),
-  define("currency", "Currency", "The currency of the value (3-letter ISO 4217 code).", "standard", { type: "currency", documentationUrl: docs }),
+  define("currency", "Currency", "The currency of the value (3-letter ISO 4217 code).", "standard", { documentationUrl: docs }),
   define("contents", "Contents", "A list of products, each with { content_id, content_type, quantity, price }.", "ecommerce", { type: "json", documentationUrl: docs }),
   define("content_id", "Content ID", "The ID of the content or product.", "ecommerce", { type: "id", documentationUrl: docs }),
   define("content_name", "Content Name", "The name of the content or product.", "standard", { documentationUrl: docs }),

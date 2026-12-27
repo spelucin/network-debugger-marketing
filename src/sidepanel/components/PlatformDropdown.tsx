@@ -12,7 +12,7 @@ interface Props {
 }
 
 interface Entry {
-  platform: Exclude<PlatformFilter, "all">;
+  platform: Platform;
   label: string;
   count: number;
 }
@@ -29,17 +29,32 @@ export function PlatformDropdown({ requests, value, onChange }: Props) {
   const entries = useMemo<Entry[]>(() => {
     const counts = new Map<Platform, number>();
     for (const r of requests) {
-      if (r.platform === "unknown") continue;
       counts.set(r.platform, (counts.get(r.platform) ?? 0) + 1);
     }
     return [...counts.entries()]
       .map(([platform, count]): Entry => ({
-        platform: platform as Exclude<PlatformFilter, "all">,
+        platform,
         label: PLATFORM_INFO[platform].label,
         count,
       }))
-      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+      .sort((a, b) => {
+        if (a.platform === "unknown") return 1;
+        if (b.platform === "unknown") return -1;
+        return b.count - a.count || a.label.localeCompare(b.label);
+      });
   }, [requests]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open]);
 
   // A cleared capture can orphan the active filter — fall back to all.
   useEffect(() => {

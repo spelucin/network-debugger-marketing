@@ -25,6 +25,21 @@ export function EcommerceSection({ data }: { data: EcommerceData }) {
           {data.currency && (
             <div className="ecom-currency">Currency {data.currency}</div>
           )}
+          {typeof data.shipping === "number" && data.shipping > 0 && (
+            <div className="ecom-currency">
+              Shipping <span className="num">{formatMoney(data.shipping, data.currency)}</span>
+            </div>
+          )}
+          {typeof data.tax === "number" && data.tax > 0 && (
+            <div className="ecom-currency">
+              Tax <span className="num">{formatMoney(data.tax, data.currency)}</span>
+            </div>
+          )}
+          {data.coupon && (
+            <div className="ecom-currency">
+              Coupon <span className="value-mono">{data.coupon}</span>
+            </div>
+          )}
         </div>
       )}
 

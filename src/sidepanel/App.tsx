@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCapture } from "./hooks/useCapture";
 import { Header } from "./components/Header";
 import { FilterBar } from "./components/FilterBar";
@@ -8,7 +8,14 @@ import { SettingsOverlay } from "./components/SettingsOverlay";
 import { AboutOverlay } from "./components/AboutOverlay";
 import { EmptyState } from "./components/EmptyState";
 import { StatsFooter } from "./components/StatsFooter";
-import { DEFAULT_FILTERS, filterByTab, filterRequests, type FilterState } from "./lib/filters";
+import {
+  DEFAULT_FILTERS,
+  filterByTab,
+  filterRequests,
+  groupByPlatform,
+  hasActiveFilters,
+  type FilterState,
+} from "./lib/filters";
 
 export function App() {
   const {
@@ -32,6 +39,8 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [navigating, setNavigating] = useState(false);
+  const listScrollTopRef = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Track the active tab's page loads: while a navigation is in flight and
   // nothing has been captured yet, the panel shows an intermediate loading
@@ -89,10 +98,62 @@ export function App() {
     [visibleRequests, filters]
   );
 
+  const orderedRequests = useMemo(() => {
+    if (settings.listView === "history") return filtered;
+    return groupByPlatform(filtered).flatMap((g) => g.requests);
+  }, [filtered, settings.listView]);
+
+  const selectedIndex = useMemo(
+    () => (selectedId ? orderedRequests.findIndex((r) => r.id === selectedId) : -1),
+    [orderedRequests, selectedId]
+  );
+
+  const navigateDetail = useCallback(
+    (delta: -1 | 1) => {
+      if (selectedIndex < 0) return;
+      const target = orderedRequests[selectedIndex + delta];
+      if (target) setSelectedId(target.id);
+    },
+    [orderedRequests, selectedIndex]
+  );
+
   const selected = useMemo(
     () => requests.find((r) => r.id === selectedId) ?? null,
     [requests, selectedId]
   );
+
+  // Global keyboard shortcuts: Escape closes overlays/detail; `/` focuses search.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const isInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+
+      if (e.key === "Escape") {
+        if (showAbout) {
+          e.preventDefault();
+          setShowAbout(false);
+        } else if (showSettings) {
+          e.preventDefault();
+          setShowSettings(false);
+        } else if (selectedId) {
+          e.preventDefault();
+          setSelectedId(null);
+        } else if (isInput) {
+          (e.target as HTMLElement).blur();
+        }
+        return;
+      }
+
+      if (e.key === "/" && !isInput && !showAbout && !showSettings && !selectedId) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showAbout, showSettings, selectedId]);
 
   // Close the detail view if the selected request is no longer on screen
   // (e.g. the user switched to another tab).
@@ -105,6 +166,7 @@ export function App() {
   const handleClear = useCallback(() => {
     setSelectedId(null);
     setFilters(DEFAULT_FILTERS);
+    listScrollTopRef.current = 0;
     clear();
   }, [clear]);
 
@@ -152,6 +214,7 @@ export function App() {
     <div className="app">
       <Header
         requests={visibleRequests}
+        filteredCount={hasActiveFilters(filters) ? filtered.length : undefined}
         captureEnabled={captureEnabled}
         recordThisTab={recordThisTab}
         recordAllTabs={recordAllTabs}
@@ -169,6 +232,9 @@ export function App() {
             filters={filters}
             requests={visibleRequests}
             captureEnabled={captureEnabled}
+            recordThisTab={recordThisTab}
+            recordAllTabs={recordAllTabs}
+            searchInputRef={searchInputRef}
             onToggleCapture={() => setCapturing(!captureEnabled)}
             onFiltersChange={setFilters}
             view={settings.listView}
@@ -180,6 +246,7 @@ export function App() {
             <EmptyState
               captureEnabled={captureEnabled}
               recording={recordThisTab || recordAllTabs}
+              detectedPlatforms={stats.platforms}
               onStart={() => setCapturing(true)}
               onReload={handleRefreshTab}
             />
@@ -190,13 +257,28 @@ export function App() {
                 view={settings.listView}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
+                onResetFilters={
+                  hasActiveFilters(filters)
+                    ? () => setFilters(DEFAULT_FILTERS)
+                    : undefined
+                }
+                initialScrollTop={listScrollTopRef.current}
+                onScrollTopChange={(top) => {
+                  listScrollTopRef.current = top;
+                }}
               />
               <StatsFooter perf={stats.perf} gateway={stats.gateway} />
             </>
           )}
         </>
       ) : (
-        <Detail request={selected} onBack={() => setSelectedId(null)} />
+        <Detail
+          request={selected}
+          onBack={() => setSelectedId(null)}
+          hasPrev={selectedIndex > 0}
+          hasNext={selectedIndex >= 0 && selectedIndex < orderedRequests.length - 1}
+          onNavigate={navigateDetail}
+        />
       )}
 
       {showSettings && (

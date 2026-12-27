@@ -17,6 +17,9 @@ interface Props {
   view: ListView;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onResetFilters?: () => void;
+  initialScrollTop?: number;
+  onScrollTopChange?: (top: number) => void;
 }
 
 type ListItem =
@@ -135,6 +138,9 @@ export const RequestList = memo(function RequestList({
   view,
   selectedId,
   onSelect,
+  onResetFilters,
+  initialScrollTop = 0,
+  onScrollTopChange,
 }: Props) {
   // Accordion state: which platform groups are folded shut. Groups start
   // expanded; collapsing only hides rows, the sticky header count remains.
@@ -153,10 +159,19 @@ export const RequestList = memo(function RequestList({
     () => buildItems(requests, view, collapsed),
     [requests, view, collapsed]
   );
-  const list = useVirtualList(items);
+  const list = useVirtualList(items, initialScrollTop, onScrollTopChange);
 
   if (requests.length === 0) {
-    return <div className="list-empty">No matching requests.</div>;
+    return (
+      <div className="list-empty">
+        <div>No matching requests.</div>
+        {onResetFilters && (
+          <button type="button" className="list-empty-reset" onClick={onResetFilters}>
+            Clear filters
+          </button>
+        )}
+      </div>
+    );
   }
 
   return (

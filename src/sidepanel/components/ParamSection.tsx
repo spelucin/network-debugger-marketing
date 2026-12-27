@@ -14,8 +14,8 @@ export function ParamSection({ title, params }: Props) {
     <section className="detail-section">
       <h3 className="section-title">{title}</h3>
       <div className="param-list">
-        {params.map((p) => (
-          <ParamRow key={p.key} param={p} />
+        {params.map((p, idx) => (
+          <ParamRow key={`${p.key}-${idx}`} param={p} />
         ))}
       </div>
     </section>

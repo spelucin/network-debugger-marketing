@@ -2,7 +2,11 @@ import type { MarketingRequest, Platform } from "../../core/types";
 import { PLATFORM_INFO } from "../../core/types";
 import { bareName } from "../../definitions";
 
-export type PlatformFilter = "all" | Exclude<Platform, "unknown">;
+export type PlatformFilter = "all" | Platform;
+
+export function hasActiveFilters(filters: FilterState): boolean {
+  return filters.platform !== "all" || filters.event !== "" || filters.query !== "";
+}
 
 export interface FilterState {
   platform: PlatformFilter;

@@ -5,7 +5,7 @@ const docs = META_DOCS;
 /** Meta Pixel parameters. Event data arrives as `cd[...]`, user data as `ud[...]`. */
 export const META_DEFINITIONS: ParameterDefinition[] = [
   define("value", "Value", "The monetary value of the event, e.g. 129.90.", "standard", { type: "number", documentationUrl: docs }),
-  define("currency", "Currency", "The currency of the value (3-letter ISO 4217 code).", "standard", { type: "currency", documentationUrl: docs }),
+  define("currency", "Currency", "The currency of the value (3-letter ISO 4217 code).", "standard", { documentationUrl: docs }),
   define("content_name", "Content Name", "The name of the page or product.", "standard", { documentationUrl: docs }),
   define("content_type", "Content Type", "The type of content, e.g. 'product'.", "standard", { documentationUrl: docs }),
   define("content_ids", "Content IDs", "A list of product or content IDs.", "standard", { type: "json", documentationUrl: docs }),

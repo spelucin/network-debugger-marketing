@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   Download,
@@ -15,6 +15,7 @@ import { Switch } from "./Switch";
 
 interface Props {
   requests: MarketingRequest[];
+  filteredCount?: number;
   captureEnabled: boolean;
   recordThisTab: boolean;
   recordAllTabs: boolean;
@@ -30,6 +31,7 @@ type StatusTone = "live" | "tab" | "all" | "paused";
 
 export function Header({
   requests,
+  filteredCount,
   captureEnabled,
   recordThisTab,
   recordAllTabs,
@@ -44,7 +46,21 @@ export function Header({
   const [recordOpen, setRecordOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (!exportOpen && !recordOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setExportOpen(false);
+        setRecordOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [exportOpen, recordOpen]);
+
   const count = requests.length;
+  const isFiltered = filteredCount !== undefined && filteredCount !== count;
   const stamp = useMemo(() => new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-"), []);
 
   const status: { label: string; tone: StatusTone; title: string } = !captureEnabled
@@ -155,8 +171,15 @@ export function Header({
           )}
         </div>
 
-        <span className="status-count num" title={`${count} request${count === 1 ? "" : "s"} captured`}>
-          {count}
+        <span
+          className={`status-count num ${isFiltered ? "filtered" : ""}`}
+          title={
+            isFiltered
+              ? `Showing ${filteredCount} of ${count} captured request${count === 1 ? "" : "s"}`
+              : `${count} request${count === 1 ? "" : "s"} captured`
+          }
+        >
+          {isFiltered ? `${filteredCount}/${count}` : count}
         </span>
       </div>
 

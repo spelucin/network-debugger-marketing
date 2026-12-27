@@ -20,14 +20,24 @@ export interface VisibleItem<T> {
  * viewport plus an overscan buffer; positions are absolute so mixed heights
  * never reflow the window.
  */
-export function useVirtualList<T extends VirtualItem>(items: T[]) {
-  const [scrollTop, setScrollTop] = useState(0);
+export function useVirtualList<T extends VirtualItem>(
+  items: T[],
+  initialScrollTop = 0,
+  onScrollTopChange?: (top: number) => void
+) {
+  const [scrollTop, setScrollTop] = useState(initialScrollTop);
   const [viewportHeight, setViewportHeight] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
+  const initialScrollTopRef = useRef(initialScrollTop);
+  const onScrollTopChangeRef = useRef(onScrollTopChange);
+  onScrollTopChangeRef.current = onScrollTopChange;
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    if (initialScrollTopRef.current > 0) {
+      el.scrollTop = initialScrollTopRef.current;
+    }
     const observer = new ResizeObserver((entries) => {
       const h = entries[0]?.contentRect.height ?? 0;
       setViewportHeight(h);
@@ -48,7 +58,9 @@ export function useVirtualList<T extends VirtualItem>(items: T[]) {
   }, [items]);
 
   const onScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    setScrollTop(e.currentTarget.scrollTop);
+    const top = e.currentTarget.scrollTop;
+    setScrollTop(top);
+    onScrollTopChangeRef.current?.(top);
   }, []);
 
   const totalHeight = offsets[items.length] ?? 0;

@@ -1,8 +1,12 @@
 import { Play, Radio, RotateCw, WifiOff } from "lucide-react";
+import type { DetectedPlatform } from "../../core/types";
+import { PLATFORM_INFO } from "../../core/types";
+import { PlatformIcon } from "./PlatformIcon";
 
 interface Props {
   captureEnabled: boolean;
   recording: boolean;
+  detectedPlatforms?: DetectedPlatform[];
   onStart: () => void;
   onReload: () => void;
 }
@@ -12,7 +16,13 @@ interface Props {
  * things a first-time user needs to do, in order, with the one actionable
  * step (reload) as an inline button.
  */
-export function EmptyState({ captureEnabled, recording, onStart, onReload }: Props) {
+export function EmptyState({
+  captureEnabled,
+  recording,
+  detectedPlatforms = [],
+  onStart,
+  onReload,
+}: Props) {
   if (!captureEnabled) {
     return (
       <div className="empty-state">
@@ -37,6 +47,24 @@ export function EmptyState({ captureEnabled, recording, onStart, onReload }: Pro
         <Radio size={22} />
       </div>
       <div className="empty-title">Listening for requests</div>
+
+      {detectedPlatforms.length > 0 && (
+        <div className="detected-strip" aria-label="Detected tags on this page">
+          <div className="detected-label">Detected on this page</div>
+          <div className="detected-chips">
+            {detectedPlatforms.map((d) => (
+              <span key={d.platform} className="detected-chip">
+                <PlatformIcon platform={d.platform} size={13} />
+                <span>{PLATFORM_INFO[d.platform].shortLabel}</span>
+                {d.scriptIds[0] && (
+                  <span className="detected-chip-id num">{d.scriptIds[0]}</span>
+                )}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       <ol className="empty-steps">
         <li className="empty-step">
           <span className="empty-step-marker num">1</span>

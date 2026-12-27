@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ArrowLeft, FileSearch, Waypoints } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, FileSearch, Waypoints } from "lucide-react";
 import type { MarketingRequest } from "../../core/types";
 import { PLATFORM_INFO } from "../../core/types";
 import { bareName } from "../../definitions";
-import { compactUrl } from "../../core/url";
+import { compactUrl, formatTime } from "../../core/url";
 import { PlatformIcon, platformDotColor } from "./PlatformIcon";
 import { ParamSection } from "./ParamSection";
 import { EcommerceSection } from "./EcommerceSection";
@@ -14,9 +14,18 @@ import { Segmented } from "./Segmented";
 interface Props {
   request: MarketingRequest;
   onBack: () => void;
+  hasPrev?: boolean;
+  hasNext?: boolean;
+  onNavigate?: (delta: -1 | 1) => void;
 }
 
-export function Detail({ request, onBack }: Props) {
+export function Detail({
+  request,
+  onBack,
+  hasPrev = false,
+  hasNext = false,
+  onNavigate,
+}: Props) {
   const [mode, setMode] = useState<"decoded" | "raw">("decoded");
   const decoded = request.decoded;
   const gateway = decoded?.gateway ?? request.gateway;
@@ -57,8 +66,38 @@ export function Detail({ request, onBack }: Props) {
           <div className="detail-title">
             {decoded?.eventName ?? "Unknown request"}
           </div>
-          <div className="detail-sub">{info.label}</div>
+          <div className="detail-sub">
+            {info.label}
+            {" · "}
+            <span className="num">{request.method}</span>
+            {" · "}
+            <span className="num">{formatTime(request.timestamp)}</span>
+          </div>
         </div>
+        {onNavigate && (hasPrev || hasNext) && (
+          <div className="detail-nav">
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={!hasPrev}
+              onClick={() => onNavigate(-1)}
+              title="Previous request"
+              aria-label="Previous request"
+            >
+              <ChevronUp size={15} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={!hasNext}
+              onClick={() => onNavigate(1)}
+              title="Next request"
+              aria-label="Next request"
+            >
+              <ChevronDown size={15} />
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="detail-toolbar">

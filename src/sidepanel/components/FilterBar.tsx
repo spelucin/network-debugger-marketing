@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { ChevronDown, Search, X } from "lucide-react";
 import type { MarketingRequest } from "../../core/types";
 import {
@@ -12,6 +13,9 @@ interface Props {
   filters: FilterState;
   requests: MarketingRequest[];
   captureEnabled: boolean;
+  recordThisTab: boolean;
+  recordAllTabs: boolean;
+  searchInputRef?: RefObject<HTMLInputElement>;
   onToggleCapture: () => void;
   onFiltersChange: (filters: FilterState) => void;
   view: ListView;
@@ -22,12 +26,22 @@ export function FilterBar({
   filters,
   requests,
   captureEnabled,
+  recordThisTab,
+  recordAllTabs,
+  searchInputRef,
   onToggleCapture,
   onFiltersChange,
   view,
   onViewChange,
 }: Props) {
   const events = collectEvents(requests);
+  const captureHint = !captureEnabled
+    ? "Paused — requests are not stored."
+    : recordAllTabs
+      ? "Recording across all tabs."
+      : recordThisTab
+        ? "Recording this tab across reloads."
+        : "Live — resets on navigation.";
 
   return (
     <div className="filter-bar">
@@ -46,10 +60,8 @@ export function FilterBar({
           <span className={`capture-dot ${captureEnabled ? "on" : "off"}`} />
           Capture
         </button>
-        <span className="capture-hint">
-          {captureEnabled
-            ? "Watching live. The list resets on navigation unless recording is on."
-            : "Paused. No requests are being intercepted."}
+        <span className="capture-hint" title={captureHint}>
+          {captureHint}
         </span>
       </div>
 
@@ -57,9 +69,10 @@ export function FilterBar({
         <div className="search-box">
           <Search size={13} className="search-icon" />
           <input
+            ref={searchInputRef}
             type="text"
             className="search-input"
-            placeholder="Search requests…"
+            placeholder="Search requests… (/)"
             value={filters.query}
             onChange={(e) => onFiltersChange({ ...filters, query: e.target.value })}
             spellCheck={false}
