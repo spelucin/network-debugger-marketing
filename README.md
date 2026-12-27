@@ -18,7 +18,7 @@ GA4 · Google Ads · Meta · TikTok · Google Tag Manager · Microsoft Clarity �
 
 ## Getting started
 
-Requirements: Node.js 18+, Chrome 116+.
+Requirements: Node.js 22+, Chrome 116+.
 
 ```sh
 npm install
@@ -38,6 +38,7 @@ Then load the extension:
 | --- | --- |
 | `npm run dev` | Watch build (Vite + esbuild content scripts) |
 | `npm run build` | One-shot production build into `dist/` |
+| `npm run zip` | Production build + store-upload zip in `release/` |
 | `npm run typecheck` | TypeScript, no emit |
 | `npm run lint` | ESLint (`src`, zero warnings allowed) |
 | `npm run test` | Vitest suite |
@@ -58,4 +59,11 @@ Content scripts are bundled as classic IIFE scripts with esbuild; everything els
 
 ## Privacy
 
-All parsing happens locally in your browser. No data leaves your machine — there are no servers, no telemetry, no analytics of its own.
+Network Decoder checks request URLs on web pages for supported marketing and
+analytics traffic. Matching request URLs, methods, query parameters, and
+available request bodies are decoded locally and kept in Chrome's temporary
+extension storage for the current browser session. Capture is on by default;
+the view resets on navigation unless you opt into a recording scope. Captured
+data is never sent to the developer or third parties. The extension has no
+backend, accounts, telemetry, or analytics of its own. See the
+[privacy policy](docs/privacy-policy.md) for details.

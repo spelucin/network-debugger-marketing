@@ -1,8 +1,11 @@
 {
   "name": "network-debugger-marketing",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "description": "Network Decoder. Decodes GA4, Meta, TikTok and more marketing requests live in your sidebar.",
   "scripts": {
     "dev": "node scripts/build.mjs --watch",
@@ -12,7 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "icons": "node scripts/generate-icons.mjs",
-    "verify": "npm run typecheck && npm run lint && npm run test && npm run build"
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "zip": "node scripts/zip.mjs"
   },
   "dependencies": {
     "geist": "^1.7.2",
@@ -29,8 +33,10 @@
     "@typescript-eslint/eslint-plugin": "^8.16.0",
     "@typescript-eslint/parser": "^8.16.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "bestzip": "^4.0.1",
     "esbuild": "^0.24.0",
     "eslint": "^9.16.0",
+    "playwright": "^1.63.0",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.67.0",
     "vite": "^6.0.3",

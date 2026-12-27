@@ -31,7 +31,7 @@ const CONTENT_SCRIPTS = [
 function buildContentScripts() {
   for (const [entry, out] of CONTENT_SCRIPTS) {
     execSync(
-      `npx esbuild ${entry} --bundle --format=iife --target=es2020 --outfile=dist/${out}`,
+      `npx esbuild ${entry} --bundle --format=iife --target=es2020 --minify --outfile=dist/${out}`,
       { cwd: root, stdio: "inherit" }
     );
   }
@@ -47,6 +47,7 @@ function watchContentScripts() {
         "--bundle",
         "--format=iife",
         "--target=es2020",
+        "--minify",
         `--outfile=dist/${out}`,
         "--watch",
       ],

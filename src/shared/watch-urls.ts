@@ -1,10 +1,9 @@
 // Single source of truth for the hosts the extension observes.
 //
 // The background webRequest listeners filter on WATCH_URLS; the settings
-// UI derives its "watched domains" list from the same table, so the two
-// can never drift apart again. Keep in sync with manifest.json
-// host_permissions (same patterns, duplicated there because the manifest
-// cannot reference JS).
+// UI derives its "watched domains" list from the same table. Keep every
+// monitored host represented in manifest.json host_permissions; those
+// permissions are duplicated there because the manifest cannot reference JS.
 export const WATCH_URLS: ReadonlyArray<string> = [
   // ── Google Analytics 4 ─────────────────────────────────────────────────────
   "*://*.google-analytics.com/*",

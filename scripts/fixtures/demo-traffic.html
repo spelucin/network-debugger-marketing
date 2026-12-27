@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas Supply Co. — Merino Beanie</title>
+<style>
+  :root { color-scheme: light; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #1a1a1a;
+    background: linear-gradient(160deg, #f7f8fa 0%, #eef1f5 100%);
+    display: grid;
+    place-items: center;
+  }
+  main { text-align: center; padding: 48px 24px; }
+  h1 { font-size: 44px; letter-spacing: -0.03em; margin: 0 0 10px; }
+  p { color: #5b6470; font-size: 16px; margin: 0; }
+  .badge {
+    display: inline-block; margin-top: 18px; padding: 6px 14px; border-radius: 999px;
+    background: #e6ecf5; color: #2456a3; font-size: 13px; font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Atlas Supply Co.</h1>
+  <p>Synthetic demo page that fires realistic marketing beacons for Network Decoder screenshots.</p>
+  <span class="badge">Demo traffic only</span>
+</main>
+
+<script>
+  // Synthetic, deterministic marketing traffic. Every call is a real navigation
+  // to the tracker host so the extension's webRequest observer AND main-world
+  // hooks both see it. Network will fail (offline demo host), which is fine.
+  var GA = "G-9XK8MTQ3Q0";
+  var CID = "1734567890.1690000000";
+  var SID = "1690000001";
+  var PAGE = "https://atlas.example/products/merino-beanie";
+  var HOME = "https://atlas.example/";
+  var CONF = "https://atlas.example/checkout/confirmation";
+
+  function fire(url) {
+    try { navigator.sendBeacon(url); } catch (e) { /* keep going */ }
+  }
+
+  // SDK loaders / page-start signals
+  fire("https://www.googletagmanager.com/gtm.js?id=GTM-N7Q3XK4&gtm_auth=rAbC&gtm_preview=env-77&gtm_cookies_win=x");
+  fire("https://www.clarity.ms/tag/b2wq9e1x3r");
+
+  setTimeout(function () {
+    // GA4 page_view + Meta PageView
+    fire("https://www.google-analytics.com/g/collect?en=page_view&v=2&tid=" + GA +
+      "&cid=" + CID + "&sid=" + SID + "&sct=1&tfd=1200&gtm=2oe4d0" +
+      "&dl=" + encodeURIComponent(PAGE) + "&dr=" + encodeURIComponent(HOME) +
+      "&dt=" + encodeURIComponent("Merino Beanie — Atlas Supply Co.") +
+      "&sidn=atlas&sr=1440x900&vp=1280x800&_s=1");
+    fire("https://www.facebook.com/tr/?id=769864108293418&ev=PageView&dl=" +
+      encodeURIComponent(PAGE) + "&rl=" + encodeURIComponent(HOME) +
+      "&ts=1700000000&sw=1440&sh=900&v=2.9.45&r=stable&a=1740000000&eid=PV-88213");
+  }, 90);
+
+  setTimeout(function () {
+    // GA4 view_item + TikTok ViewContent
+    fire("https://www.google-analytics.com/g/collect?en=view_item&v=2&tid=" + GA +
+      "&cid=" + CID + "&sid=" + SID + "&sct=1&tfd=2400&gtm=2oe4d0" +
+      "&epn.value=49.5&ep.currency=USD" +
+      "&dl=" + encodeURIComponent(PAGE) +
+      "&pr1id=MS-1024&pr1nm=" + encodeURIComponent("Merino Beanie") +
+      "&pr1br=" + encodeURIComponent("Atlas") +
+      "&pr1ca=" + encodeURIComponent("Apparel/Hats") + "&pr1pr=49.5&pr1qt=1&_s=3");
+    fire("https://analytics.tiktok.com/api/v2/pixel/track?event_name=ViewContent&ttm=" +
+      encodeURIComponent("C9QCMPC77U28NMPUB4IG") + "&page_url=" + encodeURIComponent(PAGE) +
+      "&content_id=MS-1024&content_name=" + encodeURIComponent("Merino Beanie") +
+      "&value=49.5&currency=USD");
+  }, 260);
+
+  setTimeout(function () {
+    // GA4 add_to_cart + Meta AddToCart
+    fire("https://www.google-analytics.com/g/collect?en=add_to_cart&v=2&tid=" + GA +
+      "&cid=" + CID + "&sid=" + SID + "&sct=1&tfd=3600&gtm=2oe4d0" +
+      "&epn.value=49.5&ep.currency=USD" +
+      "&dl=" + encodeURIComponent(PAGE) +
+      "&pr1id=MS-1024&pr1nm=" + encodeURIComponent("Merino Beanie") +
+      "&pr1br=" + encodeURIComponent("Atlas") +
+      "&pr1ca=" + encodeURIComponent("Apparel/Hats") + "&pr1pr=49.5&pr1qt=1&_s=5");
+    fire("https://www.facebook.com/tr/?id=769864108293418&ev=AddToCart&dl=" +
+      encodeURIComponent(PAGE) + "&ts=1700000200&sw=1440&sh=900&v=2.9.45&r=stable" +
+      "&a=1740000000&eid=ATC-4471" +
+      "&cd%5Bcontent_type%5D=product&cd%5Bcontent_ids%5D=" +
+      encodeURIComponent(JSON.stringify(["MS-1024"])) +
+      "&cd%5Bvalue%5D=49.50&cd%5Bcurrency%5D=USD");
+  }, 480);
+
+  setTimeout(function () {
+    // Google Ads conversion + Meta Purchase + GA4 purchase (ecommerce rows)
+    fire("https://www.googleadservices.com/pagead/conversion/987654321/?random=1700000000" +
+      "&cv=11&fst=1700000000000&num=1700000000000&value=214.50&currency_code=USD" +
+      "&label=abC1DefG&tc=1");
+    fire("https://www.facebook.com/tr/?id=769864108293418&ev=Purchase&dl=" +
+      encodeURIComponent(CONF) + "&ts=1700000400&sw=1440&sh=900&v=2.9.45&r=stable" +
+      "&a=1740000000&eid=PRCH-20911" +
+      "&cd%5Bcontent_type%5D=product&cd%5Bcontents%5D=" +
+      encodeURIComponent(JSON.stringify([
+        { id: "MS-1024", quantity: 2, item_price: 49.5 },
+        { id: "KB-2091", quantity: 1, item_price: 29 },
+        { id: "OG-3812", quantity: 4, item_price: 18 }
+      ])) + "&cd%5Bvalue%5D=214.50&cd%5Bcurrency%5D=USD&cd%5Border_id%5D=T36-9742");
+    fire("https://www.google-analytics.com/g/collect?en=purchase&v=2&tid=" + GA +
+      "&cid=" + CID + "&sid=" + SID + "&sct=1&tfd=4800&gtm=2oe4d0" +
+      "&epn.value=214.5&ep.currency=USD" +
+      "&ep.transaction_id=" + encodeURIComponent("T36-9742") +
+      "&epn.shipping=12&epn.tax=0" +
+      "&dl=" + encodeURIComponent(CONF) +
+      "&pr1id=MS-1024&pr1nm=" + encodeURIComponent("Merino Beanie") +
+      "&pr1br=" + encodeURIComponent("Atlas") +
+      "&pr1ca=" + encodeURIComponent("Apparel/Hats") + "&pr1pr=49.5&pr1qt=2" +
+      "&pr2id=KB-2091&pr2nm=" + encodeURIComponent("Dura Travel Mug") +
+      "&pr2br=" + encodeURIComponent("Atlas") +
+      "&pr2ca=" + encodeURIComponent("Kitchen") + "&pr2pr=29&pr2qt=1" +
+      "&pr3id=OG-3812&pr3nm=" + encodeURIComponent("Fjord Wool Socks") +
+      "&pr3br=" + encodeURIComponent("Norvik") +
+      "&pr3ca=" + encodeURIComponent("Apparel/Socks") + "&pr3pr=18&pr3qt=4&_s=9");
+  }, 1500);
+</script>
+</body>
+</html>

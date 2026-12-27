@@ -2,10 +2,10 @@
   "manifest_version": 3,
   "name": "Network Decoder",
   "short_name": "Network Decoder",
-  "version": "1.6.0",
-  "description": "See the marketing requests your browser sends to GA4, Meta, TikTok and more, decoded live in your sidebar. Everything stays local.",
+  "version": "1.6.1",
+  "description": "See the marketing requests your browser sends to GA4, Meta and TikTok, decoded live in your sidebar. All local.",
   "minimum_chrome_version": "116",
-  "permissions": ["webRequest", "sidePanel", "storage", "unlimitedStorage", "alarms"],
+  "permissions": ["webRequest", "sidePanel", "storage"],
   "host_permissions": [
     "*://*.google-analytics.com/*",
     "*://*.analytics.google.com/*",
@@ -30,6 +30,7 @@
     "*://*.facebook.net/*",
     "*://connect.facebook.net/*",
     "*://connect.facebook.com/*",
+    "*://graph.facebook.com/*",
     "*://analytics.tiktok.com/*",
     "*://*.tiktok.com/*",
     "*://events.tiktok.com/*",
@@ -129,14 +130,14 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
+      "matches": ["http://*/*", "https://*/*"],
       "js": ["content-main.js"],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": true
     },
     {
-      "matches": ["<all_urls>"],
+      "matches": ["http://*/*", "https://*/*"],
       "js": ["content-relay.js"],
       "run_at": "document_start",
       "all_frames": true
