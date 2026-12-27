@@ -20,6 +20,14 @@ import type { MainWorldResource } from "../shared/messages";
   if (w.__ndMainWorldInstalled) return;
   w.__ndMainWorldInstalled = true;
 
+  function resolveUrl(raw: string): string {
+    try {
+      return new URL(raw, window.location.href).href;
+    } catch {
+      return raw;
+    }
+  }
+
   function report(
     kind: "fetch" | "xhr" | "beacon",
     method: string,
@@ -39,16 +47,19 @@ import type { MainWorldResource } from "../shared/messages";
     try {
       const input = args[0];
       const init = args[1];
-      const url =
+      const rawUrl =
         typeof input === "string"
           ? input
           : input instanceof URL
             ? input.href
             : (input as Request)?.url;
-      if (typeof url === "string" && looksTracked(url)) {
-        const method =
-          init?.method ?? (input as Request)?.method ?? "GET";
-        report("fetch", method, url, bodyToString(init?.body));
+      if (typeof rawUrl === "string") {
+        const url = resolveUrl(rawUrl);
+        if (looksTracked(url)) {
+          const method =
+            init?.method ?? (input as Request)?.method ?? "GET";
+          report("fetch", method, url, bodyToString(init?.body));
+        }
       }
     } catch {
       // Ignore.
@@ -76,8 +87,11 @@ import type { MainWorldResource } from "../shared/messages";
   ) {
     try {
       const info = this.__ndInfo;
-      if (info && looksTracked(info.url)) {
-        report("xhr", info.method, info.url, bodyToString(body));
+      if (info) {
+        const url = resolveUrl(info.url);
+        if (looksTracked(url)) {
+          report("xhr", info.method, url, bodyToString(body));
+        }
       }
     } catch {
       // Ignore.
@@ -93,7 +107,7 @@ import type { MainWorldResource } from "../shared/messages";
       data?: BodyInit | null
     ): boolean {
       try {
-        const href = String(url);
+        const href = resolveUrl(String(url));
         if (looksTracked(href)) {
           report("beacon", "POST", href, bodyToString(data));
         }

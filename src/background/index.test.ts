@@ -566,6 +566,15 @@ describe("resource capture (page-load traffic)", () => {
     );
 
     const snapshot = await getSnapshot();
+    const gtmReq = snapshot.snapshot?.requests.find((r) => r.platform === "gtm");
+    expect(gtmReq?.eventName).toBe("Container Load");
+    expect(gtmReq?.unknown).toBe(false);
+    expect(gtmReq?.gateway).toEqual({
+      kind: "google_tag_gateway",
+      host: "www.example.com",
+      pathPrefix: "/metrics",
+    });
+
     const gaReq = snapshot.snapshot?.requests.find((r) => r.platform === "ga4");
     expect(gaReq).toBeDefined();
     expect(gaReq?.eventName).toBe("page_view");

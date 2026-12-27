@@ -173,7 +173,7 @@ export const GoogleAdsParser: MarketingParser = {
       }
     }
 
-    const valueRaw = stringValue(q.cv) || stringValue(q.value);
+    const valueRaw = stringValue(q.value) || stringValue(q.cv);
     const value =
       valueRaw !== "" && Number.isFinite(Number(valueRaw)) ? Number(valueRaw) : undefined;
     const currencyRaw = stringValue(q.currency_code);

@@ -2,6 +2,7 @@ import type { RawRequest } from "../core/types";
 import { Ga4Parser } from "./ga4/parser";
 import { UniversalAnalyticsParser } from "./universal-analytics/parser";
 import { GoogleAdsParser } from "./google-ads/parser";
+import { GtmParser } from "./gtm/parser";
 import { MetaParser } from "./meta/parser";
 import { TikTokParser } from "./tiktok/parser";
 import { AmplitudeParser } from "./amplitude/parser";
@@ -16,12 +17,17 @@ import { MatomoParser } from "./matomo/parser";
 import { MixpanelParser } from "./mixpanel/parser";
 import { SnapchatParser } from "./snapchat/parser";
 import { TwitterParser } from "./twitter/parser";
+import { RedditParser } from "./reddit/parser";
+import { AdobeParser } from "./adobe/parser";
+import { SegmentParser } from "./segment/parser";
+import { HotjarParser } from "./hotjar/parser";
 import type { MarketingParser } from "./types";
 
 export const PARSERS: MarketingParser[] = [
   UniversalAnalyticsParser,
   Ga4Parser,
   GoogleAdsParser,
+  GtmParser,
   MetaParser,
   TikTokParser,
   ClarityParser,
@@ -36,12 +42,17 @@ export const PARSERS: MarketingParser[] = [
   MixpanelParser,
   SnapchatParser,
   TwitterParser,
+  RedditParser,
+  AdobeParser,
+  SegmentParser,
+  HotjarParser,
 ];
 
 export {
   UniversalAnalyticsParser,
   Ga4Parser,
   GoogleAdsParser,
+  GtmParser,
   MetaParser,
   TikTokParser,
   ClarityParser,
@@ -56,6 +67,10 @@ export {
   MixpanelParser,
   SnapchatParser,
   TwitterParser,
+  RedditParser,
+  AdobeParser,
+  SegmentParser,
+  HotjarParser,
 };
 export type { MarketingParser } from "./types";
 export { makeParam, valueText } from "./types";

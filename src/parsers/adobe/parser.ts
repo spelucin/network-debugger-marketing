@@ -1,0 +1,316 @@
+import type {
+  DecodedEvent,
+  EcommerceData,
+  EcommerceItem,
+  Parameter,
+  RawRequest,
+} from "../../core/types";
+import { isPlainObject, toNumber, tryJsonParse } from "../../core/url";
+import { makeParam, type MarketingParser } from "../types";
+
+function safeUrl(url: string): URL | undefined {
+  try {
+    return new URL(url);
+  } catch {
+    return undefined;
+  }
+}
+
+function hostMatches(host: string, suffix: string): boolean {
+  return host === suffix || host.endsWith(`.${suffix}`);
+}
+
+function stringValue(raw: string | string[] | undefined): string {
+  if (raw === undefined) return "";
+  return Array.isArray(raw) ? (raw[0] ?? "") : raw;
+}
+
+/** Parse Adobe AppMeasurement product string: `Category;Item;Qty;TotalPrice,...` */
+function parseAdobeProducts(productsRaw: string): EcommerceItem[] {
+  if (!productsRaw) return [];
+  const items: EcommerceItem[] = [];
+  for (const entry of productsRaw.split(",")) {
+    const parts = entry.split(";");
+    const category = parts[0]?.trim() || undefined;
+    const itemName = parts[1]?.trim() || undefined;
+    const qty = toNumber(parts[2]);
+    const totalPrice = toNumber(parts[3]);
+    const unitPrice =
+      totalPrice !== undefined && qty && qty > 0
+        ? Math.round((totalPrice / qty) * 100) / 100
+        : totalPrice;
+    if (itemName || category) {
+      items.push({
+        item_id: itemName,
+        item_name: itemName,
+        category,
+        quantity: qty,
+        price: unitPrice,
+      });
+    }
+  }
+  return items;
+}
+
+const APPMEASUREMENT_STANDARD = new Set([
+  "pageName",
+  "g",
+  "r",
+  "ch",
+  "server",
+  "events",
+  "products",
+  "purchaseID",
+  "transactionID",
+  "cc",
+  "pe",
+  "pev1",
+  "pev2",
+  "v0",
+]);
+
+export const AdobeParser: MarketingParser = {
+  id: "adobe",
+  platform: "adobe",
+
+  canParse(request: RawRequest): boolean {
+    const url = safeUrl(request.url);
+    if (!url) return false;
+    const host = url.hostname.toLowerCase();
+    return (
+      hostMatches(host, "2o7.net") ||
+      hostMatches(host, "sc.omtrdc.net") ||
+      hostMatches(host, "omniture.com") ||
+      hostMatches(host, "tt.omtrdc.net") ||
+      hostMatches(host, "demdex.net") ||
+      hostMatches(host, "adobedc.net") ||
+      hostMatches(host, "assets.adobedtm.com") ||
+      hostMatches(host, "launch.adobe.com") ||
+      hostMatches(host, "everesttech.net")
+    );
+  },
+
+  parse(request: RawRequest): DecodedEvent {
+    const url = safeUrl(request.url);
+    const host = url?.hostname.toLowerCase() ?? "";
+    const path = url?.pathname ?? "";
+
+    // 1. Adobe Tags (Launch) SDK loader
+    if (hostMatches(host, "assets.adobedtm.com") || hostMatches(host, "launch.adobe.com")) {
+      return {
+        platform: "adobe",
+        eventName: "SDK Load",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: [],
+        meta: { protocol: "Adobe Tags (Launch)" },
+      };
+    }
+
+    // 2. Adobe Experience Platform Web SDK (Alloy / Edge Network)
+    if (hostMatches(host, "adobedc.net")) {
+      return parseEdgeNetwork(request, url);
+    }
+
+    // 3. Adobe Target
+    if (hostMatches(host, "tt.omtrdc.net")) {
+      const client =
+        stringValue(request.queryParams.client) ||
+        path.match(/\/m2\/([^/]+)\/mbox/)?.[1] ||
+        undefined;
+      const context: Parameter[] = [];
+      for (const [k, rawVal] of Object.entries(request.queryParams)) {
+        const vals = Array.isArray(rawVal) ? rawVal : [rawVal];
+        for (const v of vals) context.push(makeParam("adobe", k, v, "context"));
+      }
+      return {
+        platform: "adobe",
+        eventName: "target_delivery",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          projectId: client,
+          protocol: "Adobe Target",
+        },
+      };
+    }
+
+    // 4. Adobe Audience Manager / ECID (Demdex)
+    if (hostMatches(host, "demdex.net")) {
+      const orgId = stringValue(request.queryParams.d_orgid) || undefined;
+      const context: Parameter[] = [];
+      for (const [k, rawVal] of Object.entries(request.queryParams)) {
+        const vals = Array.isArray(rawVal) ? rawVal : [rawVal];
+        for (const v of vals) context.push(makeParam("adobe", k, v, "context"));
+      }
+      return {
+        platform: "adobe",
+        eventName: "identity_sync",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          projectId: orgId,
+          protocol: "Adobe Experience Cloud ID (Demdex)",
+        },
+      };
+    }
+
+    // 5. Adobe Advertising Cloud (EverestTech)
+    if (hostMatches(host, "everesttech.net")) {
+      const context: Parameter[] = [];
+      for (const [k, rawVal] of Object.entries(request.queryParams)) {
+        const vals = Array.isArray(rawVal) ? rawVal : [rawVal];
+        for (const v of vals) context.push(makeParam("adobe", k, v, "context"));
+      }
+      return {
+        platform: "adobe",
+        eventName: "ad_pixel",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: context,
+        meta: { protocol: "Adobe Advertising Cloud" },
+      };
+    }
+
+    // 6. Adobe Analytics (AppMeasurement: /b/ss/<rsid>/...)
+    return parseAppMeasurement(request, path);
+  },
+};
+
+function parseAppMeasurement(request: RawRequest, path: string): DecodedEvent {
+  const rsid = path.match(/\/b\/ss\/([^/]+)\//)?.[1];
+  const bodyParams = isPlainObject(request.body)
+    ? (request.body as Record<string, string | string[]>)
+    : {};
+  const q: Record<string, string | string[]> = {
+    ...bodyParams,
+    ...request.queryParams,
+  };
+
+  const pe = stringValue(q.pe);
+  const pev2 = stringValue(q.pev2);
+  let eventName = "PageView";
+  if (pe === "lnk_o") eventName = pev2 || "Custom Link";
+  else if (pe === "lnk_e") eventName = pev2 || "Exit Link";
+  else if (pe === "lnk_d") eventName = pev2 || "Download Link";
+  else if (pe) eventName = pev2 || pe;
+
+  const standard: Parameter[] = [];
+  const custom: Parameter[] = [];
+  const context: Parameter[] = [];
+
+  for (const [key, rawValue] of Object.entries(q)) {
+    if (key === "c." || key === ".c") continue;
+    const values = Array.isArray(rawValue) ? rawValue : [rawValue];
+    const propMatch = key.match(/^c(\d+)$/);
+    const evarMatch = key.match(/^v(\d+)$/);
+
+    for (const value of values) {
+      if (APPMEASUREMENT_STANDARD.has(key)) {
+        standard.push(makeParam("adobe", key, value, "standard"));
+      } else if (propMatch && Number(propMatch[1]) >= 1) {
+        const p = makeParam("adobe", key, value, "custom");
+        p.label = `Prop ${propMatch[1]}`;
+        custom.push(p);
+      } else if (evarMatch && Number(evarMatch[1]) >= 1) {
+        const p = makeParam("adobe", key, value, "custom");
+        p.label = `eVar ${evarMatch[1]}`;
+        custom.push(p);
+      } else {
+        context.push(makeParam("adobe", key, value, "context"));
+      }
+    }
+  }
+
+  const productsStr = stringValue(q.products);
+  const items = parseAdobeProducts(productsStr);
+  const txId = stringValue(q.purchaseID) || stringValue(q.transactionID) || undefined;
+  const currency = stringValue(q.cc).toUpperCase() || undefined;
+  const totalFromItems = items.reduce(
+    (sum, it) => sum + (it.price ?? 0) * (it.quantity ?? 1),
+    0
+  );
+  const ecommerce: EcommerceData | undefined =
+    items.length > 0 || txId !== undefined
+      ? {
+          items,
+          value: totalFromItems > 0 ? Math.round(totalFromItems * 100) / 100 : undefined,
+          currency,
+          transaction_id: txId,
+        }
+      : undefined;
+
+  return {
+    platform: "adobe",
+    eventName,
+    standardParameters: standard,
+    customParameters: custom,
+    contextParameters: context,
+    ecommerce,
+    meta: {
+      projectId: rsid,
+      protocol: "Adobe Analytics (AppMeasurement)",
+    },
+  };
+}
+
+function parseEdgeNetwork(request: RawRequest, url: URL | undefined): DecodedEvent {
+  const configId = url?.searchParams.get("configId") ?? undefined;
+  const bodyObj = isPlainObject(request.body)
+    ? request.body
+    : typeof request.bodyText === "string"
+      ? (tryJsonParse(request.bodyText) as Record<string, unknown> | undefined)
+      : undefined;
+
+  const events = isPlainObject(bodyObj) && Array.isArray(bodyObj.events)
+    ? bodyObj.events.filter(isPlainObject)
+    : isPlainObject(bodyObj)
+      ? [bodyObj]
+      : [];
+  const first = events[0] ?? {};
+  const xdm = isPlainObject(first.xdm) ? first.xdm : {};
+  const data = isPlainObject(first.data) ? first.data : {};
+
+  const eventType =
+    (typeof xdm.eventType === "string" && xdm.eventType) ||
+    (url?.pathname.includes("/interact") ? "interact" : "collect");
+
+  const standard: Parameter[] = [];
+  const custom: Parameter[] = [];
+  const context: Parameter[] = [];
+
+  if (typeof xdm.eventType === "string") {
+    standard.push(makeParam("adobe", "xdm.eventType", xdm.eventType, "standard"));
+  }
+  if (isPlainObject(xdm.web) && isPlainObject(xdm.web.webPageDetails)) {
+    const details = xdm.web.webPageDetails;
+    for (const [k, v] of Object.entries(details)) {
+      standard.push(makeParam("adobe", `webPageDetails.${k}`, v, "standard"));
+    }
+  }
+  for (const [k, v] of Object.entries(xdm)) {
+    if (k === "eventType" || k === "web") continue;
+    context.push(makeParam("adobe", `xdm.${k}`, v, "context"));
+  }
+  for (const [k, v] of Object.entries(data)) {
+    custom.push(makeParam("adobe", k, v, "custom"));
+  }
+  for (const [k, rawVal] of Object.entries(request.queryParams)) {
+    const vals = Array.isArray(rawVal) ? rawVal : [rawVal];
+    for (const v of vals) context.push(makeParam("adobe", k, v, "context"));
+  }
+
+  return {
+    platform: "adobe",
+    eventName: eventType,
+    standardParameters: standard,
+    customParameters: custom,
+    contextParameters: context,
+    meta: {
+      projectId: configId,
+      protocol: "Adobe Experience Platform Web SDK",
+    },
+  };
+}

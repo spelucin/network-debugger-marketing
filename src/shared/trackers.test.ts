@@ -65,6 +65,15 @@ describe("new-platform beacon rules", () => {
     ["bing", ["https://bat.bing.com/bat.js", "https://bat.r.msn.com/action-uet/123"]],
     ["hotjar", ["https://script.hotjar.com/modules.xyz.js", "https://insights.hotjar.com/s/123.json"]],
     ["hubspot", ["https://js.hs-scripts.com/123.js", "https://track.hubspot.com/__ptq.gif?k=1"]],
+    [
+      "adobe",
+      [
+        "https://acme.sc.omtrdc.net/b/ss/rsid/1/JS-2.0/s1",
+        "https://metrics.2o7.net/b/ss/rsid/1/H.27",
+        "https://client.tt.omtrdc.net/rest/v1/delivery?client=acme",
+        "https://edge.adobedc.net/ee/v1/interact?configId=1",
+      ],
+    ],
     // Self-hosted Matomo on an arbitrary domain + Matomo Cloud.
     ["matomo", ["https://stats.example.org/matomo.php?idsite=1&rec=1", "https://client.matomo.cloud/matomo.php?idsite=1"]],
   ];
