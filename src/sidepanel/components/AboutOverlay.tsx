@@ -20,7 +20,16 @@ export function AboutOverlay({ onClose }: Props) {
     <div className="overlay" onClick={onClose}>
       <div className="overlay-panel" onClick={(e) => e.stopPropagation()}>
         <div className="overlay-header">
-          <h2>About Network Decoder{version ? ` v${version}` : ""}</h2>
+          <div className="about-header-brand">
+            <img
+              src="icons/icon.svg"
+              alt=""
+              className="about-brand-icon"
+              width={22}
+              height={22}
+            />
+            <h2>About Network Decoder{version ? ` v${version}` : ""}</h2>
+          </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close about">
             <X size={15} />
           </button>
