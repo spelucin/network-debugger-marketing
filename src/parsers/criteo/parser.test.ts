@@ -32,6 +32,11 @@ describe("CriteoParser.parse", () => {
     expect(d.standardParameters.some((p) => p.key === "transactionid")).toBe(true);
     expect(d.contextParameters.some((p) => p.key === "a" && p.value === "PARTNER1")).toBe(true);
     expect(d.contextParameters.some((p) => p.key === "siteType" && p.value === "Desktop")).toBe(true);
+    expect(d.ecommerce).toMatchObject({
+      transaction_id: "T-9",
+      isPurchase: true,
+      items: [{ item_id: "SKU42" }],
+    });
   });
 
   it("merges JSON POST bodies into the parameter pool", () => {

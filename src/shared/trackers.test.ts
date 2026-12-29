@@ -66,6 +66,14 @@ describe("new-platform beacon rules", () => {
     ["hotjar", ["https://script.hotjar.com/modules.xyz.js", "https://insights.hotjar.com/s/123.json"]],
     ["hubspot", ["https://js.hs-scripts.com/123.js", "https://track.hubspot.com/__ptq.gif?k=1"]],
     [
+      "openai_ads",
+      [
+        "https://bzrcdn.openai.com/sdk/oaiq.min.js",
+        "https://bzr.openai.com/v1/sdk/events?pid=px_123&event=page_viewed",
+        "https://bzr.openai.com/v1/events?pid=px_123",
+      ],
+    ],
+    [
       "adobe",
       [
         "https://acme.sc.omtrdc.net/b/ss/rsid/1/JS-2.0/s1",
@@ -115,6 +123,8 @@ describe("new-platform beacon rules", () => {
   it("does not treat lookalike paths on unrelated domains as beacons", () => {
     expect(looksTracked("https://example.com/en/matomo-guide")).toBe(false);
     expect(looksTracked("https://example.com/downloads/piwik.php.backup")).toBe(false);
+    expect(looksTracked("https://api.openai.com/v1/responses")).toBe(false);
+    expect(looksTracked("https://chatgpt.com/c/123")).toBe(false);
   });
 
   it("classifies first-party Google Tag Gateway URLs", () => {

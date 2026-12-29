@@ -1,5 +1,9 @@
-import type { DecodedEvent, Parameter, RawRequest } from "../../core/types";
-import { isPlainObject, tryJsonParse } from "../../core/url";
+import type { DecodedEvent, EcommerceData, Parameter, RawRequest } from "../../core/types";
+import { isPlainObject, toNumber, tryJsonParse } from "../../core/url";
+import {
+  detectServerSide,
+  toServerSideInfo,
+} from "../../shared/detection/server-side";
 import type { MarketingParser } from "../types";
 import { makeParam } from "../types";
 
@@ -10,6 +14,10 @@ const AMPLITUDE_API_HOSTS = new Set([
   "analytics.amplitude.com",
 ]);
 
+function isAmplitudeCdnHost(host: string): boolean {
+  return host === "cdn.amplitude.com" || host.endsWith(".cdn.amplitude.com");
+}
+
 export const AmplitudeParser: MarketingParser = {
   id: "amplitude",
   platform: "amplitude",
@@ -17,7 +25,9 @@ export const AmplitudeParser: MarketingParser = {
   canParse: (req: RawRequest): boolean => {
     try {
       const url = new URL(req.url);
-      return AMPLITUDE_API_HOSTS.has(url.hostname.toLowerCase());
+      const host = url.hostname.toLowerCase();
+      if (AMPLITUDE_API_HOSTS.has(host) || isAmplitudeCdnHost(host)) return true;
+      return detectServerSide(url, req.bodyText)?.platform === "amplitude";
     } catch {
       return false;
     }
@@ -25,6 +35,35 @@ export const AmplitudeParser: MarketingParser = {
 
   parse: (req: RawRequest): DecodedEvent => {
     const url = new URL(req.url);
+    const host = url.hostname.toLowerCase();
+
+    if (isAmplitudeCdnHost(host)) {
+      const scriptKey = url.pathname.match(/\/script\/([a-z0-9]{16,})(?:\.[^/]+)?\.js$/i)?.[1];
+      const version = url.pathname.match(/amplitude-([\d.]+)(?:-[a-z0-9.]+)?\.js$/i)?.[1];
+      const standard: Parameter[] = [];
+      const context: Parameter[] = [];
+      if (scriptKey) {
+        standard.push(makeParam("amplitude", "api_key", scriptKey, "standard", "id"));
+      }
+      if (version) {
+        context.push(makeParam("amplitude", "version", version, "context"));
+      }
+      url.searchParams.forEach((value, key) => {
+        context.push(makeParam("amplitude", key, value, "context"));
+      });
+      return {
+        eventName: "SDK Load",
+        platform: "amplitude",
+        standardParameters: standard,
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          ...(scriptKey ? { apiKey: scriptKey, projectId: scriptKey } : {}),
+          ...(version ? { version } : {}),
+          protocol: "Amplitude SDK",
+        },
+      };
+    }
     const parsedBody =
       typeof req.body === "string"
         ? tryJsonParse(req.body)
@@ -119,16 +158,48 @@ export const AmplitudeParser: MarketingParser = {
       }
     }
 
+    const resolvedName = String(event.event_type ?? "Unknown");
+    const isPurchase = /^(purchase|order completed|\$purchase|complete purchase)$/i.test(
+      resolvedName
+    );
+    const revValue =
+      toNumber(event.revenue ?? eventProps.revenue ?? eventProps.$revenue ?? eventProps.value ?? eventProps.total) ??
+      (toNumber(event.price ?? eventProps.price) !== undefined
+        ? (toNumber(event.price ?? eventProps.price) ?? 0) *
+          (toNumber(event.quantity ?? eventProps.quantity) ?? 1)
+        : undefined);
+    const revCurrency =
+      typeof (eventProps.currency ?? event.currency) === "string"
+        ? String(eventProps.currency ?? event.currency).toUpperCase()
+        : undefined;
+    const revTxId =
+      eventProps.transaction_id ?? eventProps.order_id ?? event.insert_id;
+    const ecommerce: EcommerceData | undefined =
+      isPurchase || revValue !== undefined
+        ? {
+            items: [],
+            value: revValue,
+            currency: revCurrency,
+            transaction_id:
+              typeof revTxId === "string" && isPurchase ? revTxId : undefined,
+            ...(isPurchase ? { isPurchase: true } : {}),
+          }
+        : undefined;
+
+    const ss = detectServerSide(url, req.bodyText);
+
     return {
-      eventName: event.event_type ?? "Unknown",
+      eventName: resolvedName,
       platform: "amplitude",
       standardParameters: standard,
       customParameters: custom,
       contextParameters: context,
+      ecommerce,
+      ...(ss ? { serverSide: toServerSideInfo(ss) } : {}),
       meta: {
         apiKey,
         projectId: apiKey,
-        protocol: "Amplitude",
+        protocol: ss ? "Amplitude First-Party Proxy" : "Amplitude",
       },
     };
   },

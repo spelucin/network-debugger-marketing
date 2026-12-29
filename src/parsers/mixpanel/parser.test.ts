@@ -22,8 +22,13 @@ describe("MixpanelParser.canParse", () => {
     ).toBe(true);
   });
 
-  it("rejects the SDK CDN and unrelated hosts", () => {
-    expect(MixpanelParser.canParse(rawRequest("https://cdn.mxpnl.com/libs/x.js"))).toBe(false);
+  it("accepts the SDK CDN and rejects unrelated hosts", () => {
+    const sdkReq = rawRequest("https://cdn.mxpnl.com/libs/mixpanel-2-latest.min.js");
+    expect(MixpanelParser.canParse(sdkReq)).toBe(true);
+    expect(MixpanelParser.parse(sdkReq)).toMatchObject({
+      platform: "mixpanel",
+      eventName: "SDK Load",
+    });
     expect(MixpanelParser.canParse(rawRequest("https://example.com/track"))).toBe(false);
   });
 });

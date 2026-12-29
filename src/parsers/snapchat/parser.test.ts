@@ -10,8 +10,13 @@ describe("SnapchatParser.canParse", () => {
     expect(SnapchatParser.canParse(rawRequest("https://gcp.api.snapchat.com/v2/conversion"))).toBe(true);
   });
 
-  it("rejects unrelated hosts", () => {
-    expect(SnapchatParser.canParse(rawRequest("https://sc-static.net/scevent"))).toBe(false);
+  it("accepts the Snap Pixel SDK loader and rejects unrelated hosts", () => {
+    const sdkReq = rawRequest("https://sc-static.net/scevent.min.js");
+    expect(SnapchatParser.canParse(sdkReq)).toBe(true);
+    expect(SnapchatParser.parse(sdkReq)).toMatchObject({
+      platform: "snapchat",
+      eventName: "SDK Load",
+    });
     expect(SnapchatParser.canParse(rawRequest("https://example.com/config"))).toBe(false);
   });
 });
@@ -40,6 +45,13 @@ describe("SnapchatParser.parse", () => {
       d.standardParameters.some((p) => p.key === "transaction_id" && p.value === "T-1")
     ).toBe(true);
     expect(d.contextParameters.some((p) => p.key === "context.url")).toBe(true);
+    expect(d.ecommerce).toEqual({
+      items: [],
+      value: 20,
+      currency: "USD",
+      transaction_id: "T-1",
+      isPurchase: true,
+    });
   });
 
   it("reads the event name and pixel from the query string", () => {

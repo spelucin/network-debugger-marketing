@@ -1,5 +1,11 @@
-import type { DecodedEvent, Parameter, RawRequest } from "../../core/types";
-import { isPlainObject, parseFormBody, tryJsonParse } from "../../core/url";
+import type {
+  DecodedEvent,
+  EcommerceData,
+  EcommerceItem,
+  Parameter,
+  RawRequest,
+} from "../../core/types";
+import { isPlainObject, parseFormBody, toNumber, tryJsonParse } from "../../core/url";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -32,6 +38,26 @@ export const TwitterParser: MarketingParser = {
   parse(request: RawRequest): DecodedEvent {
     const q: Record<string, string> = {};
     const url = safeUrl(request.url);
+    if (
+      url &&
+      (url.hostname.toLowerCase() === "static.ads-twitter.com" ||
+        url.pathname.endsWith(".js"))
+    ) {
+      const context: Parameter[] = [];
+      url.searchParams.forEach((v, k) => {
+        context.push(makeParam("twitter", k, v, "context"));
+      });
+      return {
+        platform: "twitter",
+        eventName: "SDK Load",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          protocol: "Twitter/X Pixel SDK",
+        },
+      };
+    }
     if (url) {
       for (const [k, v] of url.searchParams) {
         q[k] = v;
@@ -86,14 +112,52 @@ export const TwitterParser: MarketingParser = {
     // Parse contents JSON for ecommerce items
     const contentsRaw = stringValue(q.contents);
     let ecommerceItems: Parameter[] | undefined;
+    let parsedItems: EcommerceItem[] = [];
     if (contentsRaw) {
       const parsed = tryJsonParse(contentsRaw);
       if (Array.isArray(parsed)) {
         ecommerceItems = parsed.map((item, i) =>
           makeParam("twitter", `contents[${i}]`, item, "ecommerce", "json")
         );
+        parsedItems = parsed.filter(isPlainObject).map((entry) => ({
+          item_id:
+            entry.content_id != null
+              ? String(entry.content_id)
+              : entry.id != null
+                ? String(entry.id)
+                : undefined,
+          item_name:
+            entry.content_name != null
+              ? String(entry.content_name)
+              : entry.name != null
+                ? String(entry.name)
+                : undefined,
+          category:
+            entry.content_type != null ? String(entry.content_type) : undefined,
+          price: toNumber(entry.content_price ?? entry.price),
+          quantity: toNumber(entry.num_items ?? entry.quantity),
+        }));
       }
     }
+
+    const saleValue = toNumber(q.tw_sale_amount) ?? toNumber(q.tw_value);
+    const currencyRaw = stringValue(q.tw_currency);
+    const currency = currencyRaw ? currencyRaw.toUpperCase() : undefined;
+    const orderId = stringValue(q.tw_order_id) || undefined;
+    const isPurchase =
+      eventName.toLowerCase() === "purchase" ||
+      orderId !== undefined ||
+      (saleValue !== undefined && saleValue > 0 && /^tw-/i.test(eventName));
+    const ecommerce: EcommerceData | undefined =
+      isPurchase || saleValue !== undefined || parsedItems.length > 0 || orderId !== undefined
+        ? {
+            items: parsedItems,
+            value: saleValue,
+            currency,
+            transaction_id: orderId,
+            ...(isPurchase ? { isPurchase: true } : {}),
+          }
+        : undefined;
 
     return {
       platform: "twitter",
@@ -101,6 +165,7 @@ export const TwitterParser: MarketingParser = {
       standardParameters: standard,
       customParameters: ecommerceItems ?? [],
       contextParameters: context,
+      ecommerce,
       meta: {
         pixelId,
         protocol: "Twitter/X Pixel",

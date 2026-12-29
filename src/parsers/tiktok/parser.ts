@@ -127,6 +127,31 @@ export const TikTokParser: MarketingParser = {
 
     if (isServerSide) return parseServerSide(request);
 
+    if (url?.pathname.endsWith(".js")) {
+      const sdkId = stringValue(q.sdkid) || undefined;
+      const standard: Parameter[] = [];
+      const context: Parameter[] = [];
+      if (sdkId) {
+        standard.push(makeParam("tiktok", "sdkid", sdkId, "standard", "id"));
+      }
+      for (const [key, rawValue] of Object.entries(q)) {
+        if (key === "sdkid") continue;
+        const values = Array.isArray(rawValue) ? rawValue : [rawValue];
+        for (const v of values) context.push(makeParam("tiktok", key, v, "context"));
+      }
+      return {
+        platform: "tiktok",
+        eventName: "SDK Load",
+        standardParameters: standard,
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          pixelId: sdkId,
+          protocol: "TikTok Pixel SDK",
+        },
+      };
+    }
+
     // The web pixel POSTs a form-encoded `data` parameter whose value is a
     // JSON array of events: data=[{"event":"Pageview","properties":{…}}].
     // Unwrap that envelope before reading event fields.
@@ -219,16 +244,19 @@ export const TikTokParser: MarketingParser = {
     const items = itemsFromContents(contents);
     const value = toNumber(propMap.get("value"));
     const currency = propMap.get("currency");
+    const isPurchase = /^(completepayment|purchase)$/i.test(eventName);
+    const orderId =
+      typeof propMap.get("order_id") === "string"
+        ? (propMap.get("order_id") as string)
+        : undefined;
     const ecommerce: EcommerceData | undefined =
-      items.length > 0 || value !== undefined
+      isPurchase || items.length > 0 || value !== undefined || orderId !== undefined
         ? {
             items,
             value,
             currency: typeof currency === "string" ? currency.toUpperCase() : undefined,
-            transaction_id:
-              typeof propMap.get("order_id") === "string"
-                ? (propMap.get("order_id") as string)
-                : undefined,
+            transaction_id: orderId,
+            ...(isPurchase ? { isPurchase: true } : {}),
           }
         : undefined;
 
@@ -291,17 +319,21 @@ function parseServerSide(request: RawRequest): DecodedEvent {
   const ecommerceItems = itemsFromContents(properties.contents);
   const value = toNumber(properties.value);
   const currency = properties.currency;
+  const isPurchase = /^(completepayment|purchase)$/i.test(eventName);
+  const orderId =
+    typeof properties.order_id === "string" ? properties.order_id : undefined;
   const ecommerce: EcommerceData | undefined =
-    ecommerceItems.length > 0 || value !== undefined
+    isPurchase || ecommerceItems.length > 0 || value !== undefined || orderId !== undefined
       ? {
           items: ecommerceItems,
           value,
           currency: typeof currency === "string" ? currency.toUpperCase() : undefined,
-          transaction_id:
-            typeof properties.order_id === "string" ? properties.order_id : undefined,
+          transaction_id: orderId,
+          ...(isPurchase ? { isPurchase: true } : {}),
         }
       : undefined;
 
+  const url = safeUrl(request.url);
   return {
     platform: "tiktok",
     eventName,
@@ -309,6 +341,13 @@ function parseServerSide(request: RawRequest): DecodedEvent {
     customParameters: custom,
     contextParameters: context,
     ecommerce,
+    serverSide: {
+      kind: "capi",
+      badge: "CAPI",
+      label: "TikTok Events API",
+      host: url?.hostname.toLowerCase() ?? "business-api.tiktok.com",
+      endpoint: url?.pathname,
+    },
     meta: {
       pixelId:
         typeof body.pixel_code === "string"

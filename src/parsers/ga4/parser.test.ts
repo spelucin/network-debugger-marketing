@@ -28,11 +28,16 @@ describe("Ga4Parser.canParse", () => {
     expect(Ga4Parser.canParse(r)).toBe(true);
   });
 
-  it("rejects non-GA4 hosts", () => {
-    const r = rawRequest("https://example.com/g/collect?tid=G-ABC123&en=page_view", {
-      queryParams: queryParams("tid=G-ABC123&en=page_view"),
+  it("rejects non-GA4 hosts without sGTM or GTG signature", () => {
+    const nonGa = rawRequest("https://example.com/api/events?en=page_view", {
+      queryParams: queryParams("en=page_view"),
     });
-    expect(Ga4Parser.canParse(r)).toBe(false);
+    expect(Ga4Parser.canParse(nonGa)).toBe(false);
+
+    const missingId = rawRequest("https://example.com/g/collect?en=page_view", {
+      queryParams: queryParams("en=page_view"),
+    });
+    expect(Ga4Parser.canParse(missingId)).toBe(false);
   });
 
   it("rejects GA4 host without a measurement id", () => {
@@ -199,7 +204,96 @@ describe("Ga4Parser.parse", () => {
     expect(d.meta.measurementId).toBe("G-ABC123");
     expect(d.ecommerce?.transaction_id).toBe("TX99");
     expect(d.ecommerce?.value).toBe(120.5);
+    expect(d.ecommerce?.isPurchase).toBe(true);
     expect(d.ecommerce?.items[0]?.price).toBe(60.25);
     expect(d.ecommerce?.items[0]?.quantity).toBe(2);
+  });
+
+  it("decodes gtag.js v=2 tilde-delimited pr# product strings with brand, category, and k0/v0 custom params", () => {
+    const pr1 =
+      "idSKU-101~nm Merino~~Wool Tee ~brNorthwind~caApparel~c2Tops~vaSlate~pr49.5~qt2~ds5~cpFALL5~lnFeatured~k0margin_tier~v0high~k1warehouse~v1east";
+    const r = G(
+      "/g/collect",
+      `v=2&tid=G-ABC123&en=purchase&ep.transaction_id=ORD-500&epn.value=94&ep.currency=USD&pr1=${encodeURIComponent(pr1)}`
+    );
+    const d = Ga4Parser.parse(r);
+
+    expect(d.ecommerce?.isPurchase).toBe(true);
+    expect(d.ecommerce?.items).toHaveLength(1);
+    expect(d.standardParameters.some((p) => p.key === "pr1")).toBe(false);
+
+    const item = d.ecommerce!.items[0]!;
+    expect(item).toMatchObject({
+      item_id: "SKU-101",
+      item_name: " Merino~Wool Tee ",
+      brand: "Northwind",
+      category: "Apparel",
+      item_category2: "Tops",
+      item_variant: "Slate",
+      price: 49.5,
+      quantity: 2,
+      discount: 5,
+      coupon: "FALL5",
+      item_list_name: "Featured",
+      custom: {
+        margin_tier: "high",
+        warehouse: "east",
+      },
+    });
+  });
+
+  it("decodes sGTM custom-domain GA4 hits and JSON Measurement Protocol payloads", () => {
+    const sgtmReq = rawRequest(
+      "https://sgtm.atlas.example/g/collect?v=2&tid=G-ABC123&cid=1.2&en=page_view",
+      { queryParams: queryParams("v=2&tid=G-ABC123&cid=1.2&en=page_view") }
+    );
+    expect(Ga4Parser.canParse(sgtmReq)).toBe(true);
+    const sgtmDecoded = Ga4Parser.parse(sgtmReq);
+    expect(sgtmDecoded.serverSide).toEqual({
+      kind: "sgtm",
+      badge: "sGTM",
+      label: "Server-Side GTM",
+      host: "sgtm.atlas.example",
+      endpoint: "/g/collect",
+    });
+
+    const mpBody = {
+      client_id: "555.666",
+      events: [
+        {
+          name: "purchase",
+          params: {
+            transaction_id: "MP-100",
+            value: 89.5,
+            currency: "USD",
+            items: [{ item_id: "SKU-MP", item_name: "Server Hoodie", price: 89.5, quantity: 1 }],
+          },
+        },
+      ],
+    };
+    const mpReq = rawRequest(
+      "https://www.google-analytics.com/mp/collect?measurement_id=G-ABC123&api_secret=shh",
+      {
+        method: "POST",
+        queryParams: queryParams("measurement_id=G-ABC123&api_secret=shh"),
+        body: mpBody,
+        bodyText: JSON.stringify(mpBody),
+      }
+    );
+    expect(Ga4Parser.canParse(mpReq)).toBe(true);
+    const mpDecoded = Ga4Parser.parse(mpReq);
+    expect(mpDecoded.eventName).toBe("purchase");
+    expect(mpDecoded.meta.measurementId).toBe("G-ABC123");
+    expect(mpDecoded.serverSide).toMatchObject({
+      kind: "capi",
+      badge: "MP",
+      label: "GA4 Measurement Protocol",
+    });
+    expect(mpDecoded.ecommerce).toMatchObject({
+      transaction_id: "MP-100",
+      value: 89.5,
+      currency: "USD",
+      isPurchase: true,
+    });
   });
 });

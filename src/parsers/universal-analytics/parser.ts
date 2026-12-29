@@ -6,6 +6,10 @@ import type {
 } from "../../core/types";
 import { toNumber } from "../../core/url";
 import { getDefinition } from "../../definitions";
+import {
+  detectServerSide,
+  toServerSideInfo,
+} from "../../shared/detection/server-side";
 import { makeParam, type MarketingParser } from "../types";
 
 // Universal Analytics rides the same hosts (and even the same /j/collect
@@ -58,6 +62,9 @@ export const UniversalAnalyticsParser: MarketingParser = {
   canParse(request: RawRequest): boolean {
     const url = safeUrl(request.url);
     if (!url) return false;
+    if (detectServerSide(url)?.platform === "universal_analytics") {
+      return true;
+    }
     if (!UA_HOST_RE.test(url.hostname)) return false;
     if (!UA_PATH_RE.test(url.pathname)) return false;
     // Payload check: UA protocol version or a UA- tracking id. This is what
@@ -92,8 +99,12 @@ export const UniversalAnalyticsParser: MarketingParser = {
 
     const transactionId = stringValue(q.ti);
     const revenue = toNumber(stringValue(q.tr));
+    const isPurchase =
+      stringValue(q.t) === "transaction" ||
+      stringValue(q.pa).toLowerCase() === "purchase" ||
+      Boolean(transactionId);
     const ecommerce: EcommerceData | undefined =
-      transactionId || revenue !== undefined
+      isPurchase || transactionId || revenue !== undefined
         ? {
             items: [],
             transaction_id: transactionId || undefined,
@@ -101,8 +112,12 @@ export const UniversalAnalyticsParser: MarketingParser = {
             shipping: toNumber(stringValue(q.ts)),
             tax: toNumber(stringValue(q.tt)),
             currency: stringValue(q.cu).toUpperCase() || undefined,
+            ...(isPurchase ? { isPurchase: true } : {}),
           }
         : undefined;
+
+    const url = safeUrl(request.url);
+    const ss = url ? detectServerSide(url) : null;
 
     return {
       platform: "universal_analytics",
@@ -111,6 +126,7 @@ export const UniversalAnalyticsParser: MarketingParser = {
       customParameters: custom,
       contextParameters: context,
       ecommerce,
+      ...(ss ? { serverSide: toServerSideInfo(ss) } : {}),
       meta: {
         measurementId: stringValue(q.tid),
         version: stringValue(q.v),

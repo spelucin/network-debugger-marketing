@@ -45,11 +45,27 @@ describe("PinterestParser.parse", () => {
     expect(d.customParameters.some((p) => p.key === "ed[value]")).toBe(true);
     expect(d.contextParameters.some((p) => p.key === "pd[em]")).toBe(true);
     expect(d.ecommerce?.value).toBe(25);
+    expect(d.ecommerce?.isPurchase).toBe(true);
     expect(d.ecommerce?.items[0]).toMatchObject({
       item_name: "Shoe",
       item_id: "SKU1",
       price: 12.5,
       quantity: 2,
+    });
+  });
+
+  it("populates ecommerce and isPurchase on checkout even without line_items", () => {
+    const qs = "tid=261234&event=checkout&ed%5Bvalue%5D=79.00&ed%5Bcurrency%5D=EUR&ed%5Border_id%5D=PIN-7";
+    const r = rawRequest(`https://ct.pinterest.com/?${qs}`, {
+      queryParams: queryParams(qs),
+    });
+    const d = PinterestParser.parse(r);
+    expect(d.ecommerce).toEqual({
+      items: [],
+      value: 79,
+      currency: "EUR",
+      transaction_id: "PIN-7",
+      isPurchase: true,
     });
   });
 

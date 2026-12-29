@@ -11,6 +11,7 @@
 
 import type { Platform } from "../core/types";
 import { detectGoogleTagGateway } from "./detection/google-tag-gateway";
+import { detectServerSideUrl } from "./detection/server-side";
 import { apexDomain, hostOf } from "./detection/url-patterns";
 
 interface BeaconRule {
@@ -100,6 +101,11 @@ const BEACON_RULES: ReadonlyArray<BeaconRule> = [
   },
   { platform: "tiktok", hostSuffix: "tiktok.com", pathPrefixes: ["/i18n/pixel"] },
   { platform: "tiktok", hostSuffix: "events.tiktok.com" },
+  {
+    platform: "tiktok",
+    hostSuffix: "business-api.tiktok.com",
+    pathPrefixes: ["/open_api/", "/pixel/", "/event/"],
+  },
   { platform: "tiktok", hostSuffix: "analytics-sg.tiktok.com" },
   { platform: "tiktok", hostSuffix: "an.tiktok.com" },
   { platform: "tiktok", hostSuffix: "analytics-ipv6.tiktokw.us" },
@@ -224,6 +230,10 @@ const BEACON_RULES: ReadonlyArray<BeaconRule> = [
   { platform: "hubspot", hostSuffix: "forms.hubspot.com" },
   { platform: "hubspot", hostSuffix: "js.hs-analytics.net" },
   { platform: "hubspot", hostSuffix: "js.hsadspixel.net" },
+
+  // ── OpenAI Ads (ChatGPT Ads) ──────────────────────────────────────────────
+  { platform: "openai_ads", hostSuffix: "bzr.openai.com" },
+  { platform: "openai_ads", hostSuffix: "bzrcdn.openai.com" },
 ];
 
 // Path-only rules for self-hosted trackers that can live on any domain.
@@ -288,15 +298,20 @@ function findBeaconRule(rawUrl: string): BeaconRule | null {
 }
 
 /** True when the URL targets a marketing/tracking endpoint we decode. */
-export function looksTracked(rawUrl: string): boolean {
-  return classifyBeacon(rawUrl) !== null;
+export function looksTracked(rawUrl: string, bodyText?: string): boolean {
+  return classifyBeacon(rawUrl, bodyText) !== null;
 }
 
 /** Which of our platforms a tracking URL belongs to (null when none). Used by
  * the background observation plane to attribute requests without parsing. */
-export function classifyBeacon(rawUrl: string): Platform | null {
+export function classifyBeacon(
+  rawUrl: string,
+  bodyText?: string
+): Platform | null {
   const rule = findBeaconRule(rawUrl);
   if (rule) return rule.platform;
+  const serverSide = detectServerSideUrl(rawUrl, bodyText);
+  if (serverSide) return serverSide.platform;
   try {
     return detectGoogleTagGateway(new URL(rawUrl))?.platform ?? null;
   } catch {

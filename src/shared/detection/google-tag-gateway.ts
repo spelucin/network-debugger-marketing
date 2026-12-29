@@ -10,6 +10,7 @@
 // recognize GTG traffic without widening extension permissions.
 
 import type { GatewayInfo, Platform } from "../../core/types";
+import { detectSgtmProvider } from "./server-side";
 
 export type GoogleTagGatewayKind =
   | "gtm_loader"
@@ -77,7 +78,9 @@ function collapseSlashes(pathname: string): string {
 export function detectGoogleTagGateway(url: URL): GoogleTagGatewayHit | null {
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   const host = url.hostname.toLowerCase();
-  if (!host || isStandardGoogleHost(host)) return null;
+  if (!host || isStandardGoogleHost(host) || detectSgtmProvider(host) !== undefined) {
+    return null;
+  }
 
   const path = collapseSlashes(url.pathname);
   const params = url.searchParams;

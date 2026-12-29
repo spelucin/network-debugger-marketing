@@ -28,6 +28,7 @@ describe("AdobeParser", () => {
     expect(d.customParameters.find((p) => p.key === "v5")?.label).toBe("eVar 5");
     expect(d.ecommerce?.transaction_id).toBe("ORD-1");
     expect(d.ecommerce?.value).toBe(180);
+    expect(d.ecommerce?.isPurchase).toBe(true);
     expect(d.ecommerce?.items[0]).toMatchObject({
       item_name: "Runner",
       category: "Shoes",
@@ -46,6 +47,16 @@ describe("AdobeParser", () => {
             {
               xdm: {
                 eventType: "commerce.purchases",
+                commerce: {
+                  order: {
+                    purchaseID: "AEP-42",
+                    priceTotal: 145,
+                    currencyCode: "usd",
+                  },
+                },
+                productListItems: [
+                  { SKU: "SKU-7", name: "Backpack", quantity: 1, priceTotal: 145 },
+                ],
                 web: { webPageDetails: { name: "Order Confirmation" } },
               },
               data: { promoCode: "SAVE10" },
@@ -57,5 +68,53 @@ describe("AdobeParser", () => {
     expect(d.eventName).toBe("commerce.purchases");
     expect(d.meta.projectId).toBe("ds-123");
     expect(d.customParameters.some((p) => p.key === "promoCode" && p.value === "SAVE10")).toBe(true);
+    expect(d.ecommerce).toEqual({
+      items: [
+        {
+          item_id: "SKU-7",
+          item_name: "Backpack",
+          price: 145,
+          quantity: 1,
+          currency: undefined,
+        },
+      ],
+      value: 145,
+      currency: "USD",
+      transaction_id: "AEP-42",
+      isPurchase: true,
+    });
+  });
+
+  it("decodes first-party CNAME AppMeasurement and first-party Edge domains as serverSide 1P", () => {
+    const cnameReq = rawRequest(
+      "https://smetrics.atlas.example/b/ss/atlasprod/1/JS-2.25.0/s99?pageName=Home",
+      { queryParams: queryParams("pageName=Home") }
+    );
+    expect(AdobeParser.canParse(cnameReq)).toBe(true);
+    const cnameDecoded = AdobeParser.parse(cnameReq);
+    expect(cnameDecoded.serverSide).toMatchObject({
+      kind: "first_party_proxy",
+      badge: "1P",
+      label: "Adobe First-Party Collection",
+      host: "smetrics.atlas.example",
+    });
+
+    const edge1pReq = rawRequest(
+      "https://edge.atlas.example/ee/v2/interact?configId=ds-1p",
+      {
+        method: "POST",
+        queryParams: queryParams("configId=ds-1p"),
+        body: { events: [{ xdm: { eventType: "web.webpagedetails.pageViews" } }] },
+      }
+    );
+    expect(AdobeParser.canParse(edge1pReq)).toBe(true);
+    const edge1pDecoded = AdobeParser.parse(edge1pReq);
+    expect(edge1pDecoded.eventName).toBe("web.webpagedetails.pageViews");
+    expect(edge1pDecoded.serverSide).toMatchObject({
+      kind: "first_party_proxy",
+      badge: "1P",
+      label: "Adobe First-Party Edge",
+      host: "edge.atlas.example",
+    });
   });
 });

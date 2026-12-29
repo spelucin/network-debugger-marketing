@@ -175,15 +175,23 @@ export const RedditParser: MarketingParser = {
     const transactionId =
       typeof txRaw === "string" && txRaw ? txRaw : undefined;
 
+    const isPurchase = eventName.toLowerCase() === "purchase";
+
     const ecommerce: EcommerceData | undefined =
-      items.length > 0 || value !== undefined || transactionId !== undefined
+      isPurchase || items.length > 0 || value !== undefined || transactionId !== undefined
         ? {
             items,
             value,
             currency,
             transaction_id: transactionId,
+            ...(isPurchase ? { isPurchase: true } : {}),
           }
         : undefined;
+
+    const convIdRaw =
+      merged.conversionId ?? merged["m.conversionId"] ?? merged.conversion_id;
+    const eventId =
+      typeof convIdRaw === "string" && convIdRaw ? convIdRaw : undefined;
 
     return {
       platform: "reddit",
@@ -194,6 +202,7 @@ export const RedditParser: MarketingParser = {
       ecommerce,
       meta: {
         pixelId,
+        ...(eventId ? { eventId } : {}),
         protocol: "Reddit Pixel",
       },
     };

@@ -8,6 +8,7 @@
 
 import type { Platform } from "../../core/types";
 import { detectGoogleTagGatewayUrl } from "./google-tag-gateway";
+import { detectServerSideUrl } from "./server-side";
 
 export interface SdkScriptHit {
   platform: Platform;
@@ -104,7 +105,7 @@ const RULES: ReadonlyArray<SdkScriptRule> = [
     platform: "amplitude",
     label: "Amplitude SDK",
     token: "cdn.amplitude.com",
-    idFrom: undefined,
+    idFrom: /\/script\/([a-z0-9]{16,})(?:\.[a-z0-9-]+)*\.js/i,
     idRequired: false,
     scriptsOnly: true,
   },
@@ -131,7 +132,16 @@ const RULES: ReadonlyArray<SdkScriptRule> = [
     platform: "hotjar",
     label: "Hotjar",
     token: "script.hotjar.com",
-    idFrom: undefined,
+    idFrom: /hotjar-(\d+)\.js/i,
+    idRequired: false,
+    scriptsOnly: true,
+  },
+  {
+    // Hotjar Static Loader
+    platform: "hotjar",
+    label: "Hotjar",
+    token: "static.hotjar.com/c/hotjar-",
+    idFrom: /hotjar-(\d+)\.js/i,
     idRequired: false,
     scriptsOnly: true,
   },
@@ -140,6 +150,33 @@ const RULES: ReadonlyArray<SdkScriptRule> = [
     platform: "hubspot",
     label: "HubSpot Tracking",
     token: "js.hs-scripts.com",
+    idFrom: /\/(\d+)\.js(?:\?|$)/,
+    idRequired: false,
+    scriptsOnly: true,
+  },
+  {
+    // HubSpot Analytics SDK
+    platform: "hubspot",
+    label: "HubSpot Analytics",
+    token: "js.hs-analytics.net",
+    idFrom: /\/(\d+)\.js(?:\?|$)/,
+    idRequired: false,
+    scriptsOnly: true,
+  },
+  {
+    // HubSpot Ads Pixel SDK
+    platform: "hubspot",
+    label: "HubSpot Ads",
+    token: "js.hsadspixel.net",
+    idFrom: undefined,
+    idRequired: false,
+    scriptsOnly: true,
+  },
+  {
+    // HubSpot Forms SDK
+    platform: "hubspot",
+    label: "HubSpot Forms",
+    token: "js.hsforms.net",
     idFrom: undefined,
     idRequired: false,
     scriptsOnly: true,
@@ -158,7 +195,7 @@ const RULES: ReadonlyArray<SdkScriptRule> = [
     platform: "heap",
     label: "Heap Analytics",
     token: "cdn.heapanalytics.com",
-    idFrom: undefined,
+    idFrom: /heap-(\d+)\.js/i,
     idRequired: false,
     scriptsOnly: true,
   },
@@ -225,6 +262,24 @@ const RULES: ReadonlyArray<SdkScriptRule> = [
     idRequired: false,
     scriptsOnly: true,
   },
+  {
+    // OpenAI Ads Measurement Pixel (oaiq)
+    platform: "openai_ads",
+    label: "OpenAI Ads Pixel",
+    token: "bzrcdn.openai.com",
+    idFrom: /[?&](?:pid|id)=([^&#]+)/,
+    idRequired: false,
+    scriptsOnly: true,
+  },
+  {
+    // OpenAI Ads alternate pixel loader path
+    platform: "openai_ads",
+    label: "OpenAI Ads Pixel",
+    token: "bzr.openai.com/v1/pixel.js",
+    idFrom: /[?&](?:pid|id)=([^&#]+)/,
+    idRequired: false,
+    scriptsOnly: true,
+  },
 ];
 
 /** Recognise a platform SDK load. `resourceType` comes from webRequest
@@ -263,6 +318,21 @@ export function identifySdkScript(
         platform: gtg.platform,
         label,
         ...(gtg.scriptId ? { scriptId: gtg.scriptId } : {}),
+      };
+    }
+
+    const ss = detectServerSideUrl(url);
+    if (ss && ss.isLoader) {
+      const label =
+        ss.platform === "google_ads"
+          ? "Google Ads gtag.js (sGTM)"
+          : ss.platform === "ga4"
+            ? "GA4 gtag.js (sGTM)"
+            : "Google Tag Manager (sGTM)";
+      return {
+        platform: ss.platform,
+        label,
+        ...(ss.scriptId ? { scriptId: ss.scriptId } : {}),
       };
     }
   }

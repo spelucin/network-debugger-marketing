@@ -18,13 +18,32 @@ describe("AmplitudeParser.canParse", () => {
     ).toBe(true);
   });
 
-  it("rejects CDN and unrelated hosts", () => {
-    expect(AmplitudeParser.canParse(rawRequest("https://cdn.amplitude.com/libs/x.js"))).toBe(false);
+  it("accepts CDN SDK loader scripts and rejects unrelated hosts", () => {
+    expect(
+      AmplitudeParser.canParse(
+        rawRequest("https://cdn.amplitude.com/libs/amplitude-4.5.2-min.gz.js")
+      )
+    ).toBe(true);
     expect(AmplitudeParser.canParse(rawRequest("https://example.com/2/httpapi"))).toBe(false);
   });
 });
 
 describe("AmplitudeParser.parse", () => {
+  it("decodes cdn.amplitude.com SDK loads with library version or script key", () => {
+    const legacy = AmplitudeParser.parse(
+      rawRequest("https://cdn.amplitude.com/libs/amplitude-4.5.2-min.gz.js")
+    );
+    expect(legacy.platform).toBe("amplitude");
+    expect(legacy.eventName).toBe("SDK Load");
+    expect(legacy.meta.version).toBe("4.5.2");
+    expect(legacy.meta.protocol).toBe("Amplitude SDK");
+
+    const unified = AmplitudeParser.parse(
+      rawRequest("https://cdn.amplitude.com/script/a1b2c3d4e5f60718293a4b5c.js")
+    );
+    expect(unified.eventName).toBe("SDK Load");
+    expect(unified.meta.apiKey).toBe("a1b2c3d4e5f60718293a4b5c");
+  });
   it("decodes an event from a JSON body", () => {
     const r = rawRequest("https://api.amplitude.com/2/httpapi", {
       method: "POST",

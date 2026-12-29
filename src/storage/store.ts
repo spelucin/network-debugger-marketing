@@ -19,10 +19,35 @@ const AREA = chrome.storage.session;
 
 export function loadSettings(): Promise<CaptureSettings> {
   return AREA.get(STORAGE_KEYS.settings).then((res) => {
-    const stored = res[STORAGE_KEYS.settings] as Partial<CaptureSettings> | undefined;
+    const stored = res[STORAGE_KEYS.settings] as
+      | (Partial<CaptureSettings> & {
+          recordThisTab?: boolean;
+          recordAllTabs?: boolean;
+        })
+      | undefined;
+    if (!stored) return { ...DEFAULT_SETTINGS };
+    const preserveLog =
+      typeof stored.preserveLog === "boolean"
+        ? stored.preserveLog
+        : Boolean(stored.recordThisTab || stored.recordAllTabs);
     return {
-      ...DEFAULT_SETTINGS,
-      ...(stored ?? {}),
+      captureEnabled:
+        typeof stored.captureEnabled === "boolean"
+          ? stored.captureEnabled
+          : DEFAULT_SETTINGS.captureEnabled,
+      preserveLog,
+      listView:
+        stored.listView === "grouped" || stored.listView === "history"
+          ? stored.listView
+          : DEFAULT_SETTINGS.listView,
+      retainLimit:
+        typeof stored.retainLimit === "number" && Number.isFinite(stored.retainLimit)
+          ? stored.retainLimit
+          : DEFAULT_SETTINGS.retainLimit,
+      theme:
+        stored.theme === "light" || stored.theme === "dark" || stored.theme === "system"
+          ? stored.theme
+          : DEFAULT_SETTINGS.theme,
     };
   });
 }

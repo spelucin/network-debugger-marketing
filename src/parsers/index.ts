@@ -21,6 +21,7 @@ import { RedditParser } from "./reddit/parser";
 import { AdobeParser } from "./adobe/parser";
 import { SegmentParser } from "./segment/parser";
 import { HotjarParser } from "./hotjar/parser";
+import { OpenAiAdsParser } from "./openai-ads/parser";
 import type { MarketingParser } from "./types";
 
 export const PARSERS: MarketingParser[] = [
@@ -30,6 +31,7 @@ export const PARSERS: MarketingParser[] = [
   GtmParser,
   MetaParser,
   TikTokParser,
+  OpenAiAdsParser,
   ClarityParser,
   AmplitudeParser,
   PinterestParser,
@@ -55,6 +57,7 @@ export {
   GtmParser,
   MetaParser,
   TikTokParser,
+  OpenAiAdsParser,
   ClarityParser,
   AmplitudeParser,
   PinterestParser,

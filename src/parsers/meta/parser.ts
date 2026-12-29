@@ -12,6 +12,10 @@ import {
   tryJsonParse,
 } from "../../core/url";
 import { getDefinition } from "../../definitions";
+import {
+  detectServerSide,
+  toServerSideInfo,
+} from "../../shared/detection/server-side";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -97,6 +101,9 @@ export const MetaParser: MarketingParser = {
     if (url.hostname === "graph.facebook.com" && /^\/(?:v\d+\.\d+\/)?\d+\/events/.test(url.pathname)) {
       return true;
     }
+    if (detectServerSide(url, request.bodyText)?.platform === "meta") {
+      return true;
+    }
     return false;
   },
 
@@ -127,9 +134,16 @@ export const MetaParser: MarketingParser = {
         : {};
     const q: Record<string, string | string[]> = { ...bodyParams, ...request.queryParams };
 
-    // --- Server-side Conversions API style (graph.facebook.com/.../events) ---
-    if (url?.hostname === "graph.facebook.com") {
-      return parseServerSide(request);
+    const ss = url ? detectServerSide(url, request.bodyText) : null;
+    const serverSide = ss ? toServerSideInfo(ss) : undefined;
+
+    // --- Server-side Conversions API / CAPIG JSON (/events) ------------------
+    const trimmedPath = url?.pathname.replace(/\/+$/, "") ?? "";
+    if (
+      url?.hostname === "graph.facebook.com" ||
+      (ss?.kind === "capi_gateway" && trimmedPath !== "/tr")
+    ) {
+      return parseServerSide(request, serverSide);
     }
 
     const pixelId = stringValue(q.id);
@@ -182,13 +196,15 @@ export const MetaParser: MarketingParser = {
     const value = toNumber(dataMap.get("value"));
     const currency = dataMap.get("currency");
     const orderId = dataMap.get("order_id");
+    const isPurchase = eventName.toLowerCase() === "purchase";
     const ecommerce: EcommerceData | undefined =
-      items.length > 0 || value !== undefined
+      isPurchase || items.length > 0 || value !== undefined || typeof orderId === "string"
         ? {
             items,
             value,
             currency: typeof currency === "string" ? currency.toUpperCase() : undefined,
             transaction_id: typeof orderId === "string" ? orderId : undefined,
+            ...(isPurchase ? { isPurchase: true } : {}),
           }
         : undefined;
 
@@ -199,12 +215,13 @@ export const MetaParser: MarketingParser = {
       customParameters: custom,
       contextParameters: context,
       ecommerce,
+      ...(serverSide ? { serverSide } : {}),
       meta: {
         pixelId,
         version: stringValue(q.v),
         eventId: stringValue(q.eid),
         documentLocation: stringValue(q.dl),
-        protocol: "Meta Pixel /tr",
+        protocol: serverSide ? serverSide.label : "Meta Pixel /tr",
       },
     };
   },
@@ -265,8 +282,16 @@ function parseScriptLoad(url: URL, kind: "sdk" | "inferredEvents" | "identity"):
   };
 }
 
-function parseServerSide(request: RawRequest): DecodedEvent {
-  const body = isPlainObject(request.body) ? request.body : {};
+function parseServerSide(
+  request: RawRequest,
+  serverSide?: DecodedEvent["serverSide"]
+): DecodedEvent {
+  const rawBody = isPlainObject(request.body)
+    ? request.body
+    : typeof request.bodyText === "string"
+      ? tryJsonParse(request.bodyText)
+      : undefined;
+  const body = isPlainObject(rawBody) ? rawBody : {};
   const eventList = Array.isArray(body.data) ? body.data : [];
   const first = isPlainObject(eventList[0]) ? eventList[0] : {};
   const url = safeUrl(request.url);
@@ -306,14 +331,26 @@ function parseServerSide(request: RawRequest): DecodedEvent {
   const customMap = new Map(customData ? Object.entries(customData) : []);
   const value = toNumber(customMap.get("value"));
   const currency = customMap.get("currency");
+  const orderId = customMap.get("order_id");
+  const isPurchase = eventName.toLowerCase() === "purchase";
   const ecommerce: EcommerceData | undefined =
-    value !== undefined || customMap.has("contents")
+    isPurchase || value !== undefined || customMap.has("contents") || typeof orderId === "string"
       ? {
           items: itemsFromContents(customMap.get("contents")),
           value,
           currency: typeof currency === "string" ? currency.toUpperCase() : undefined,
+          transaction_id: typeof orderId === "string" ? orderId : undefined,
+          ...(isPurchase ? { isPurchase: true } : {}),
         }
       : undefined;
+
+  const resolvedServerSide: DecodedEvent["serverSide"] = serverSide ?? {
+    kind: "capi",
+    badge: "CAPI",
+    label: "Meta Conversions API",
+    host: url?.hostname.toLowerCase() ?? "graph.facebook.com",
+    endpoint: url?.pathname,
+  };
 
   return {
     platform: "meta",
@@ -322,11 +359,17 @@ function parseServerSide(request: RawRequest): DecodedEvent {
     customParameters: custom,
     contextParameters: context,
     ecommerce,
+    serverSide: resolvedServerSide,
     meta: {
-      pixelId: pixelMatch?.[1],
+      pixelId:
+        pixelMatch?.[1] ??
+        (typeof first.pixel_id === "string" ? first.pixel_id : undefined),
       eventId: typeof first.event_id === "string" ? first.event_id : undefined,
       accessToken: typeof body.access_token === "string" ? "(present)" : undefined,
-      protocol: "Meta CAPI (graph events)",
+      protocol:
+        resolvedServerSide.kind === "capi_gateway"
+          ? "Meta CAPI Gateway"
+          : "Meta CAPI (graph events)",
       actionSource: typeof first.action_source === "string" ? first.action_source : undefined,
     },
   };

@@ -124,7 +124,7 @@ describe("GoogleAdsParser.parse", () => {
 
   it("decodes a conversion event and its id", () => {
     const r = req(
-      "https://google.com/pagead/conversion/?google_cvt=1&ev=conversion&aw_id=AW-123456789&value=10&currency_code=USD&gclid=abc123"
+      "https://google.com/pagead/conversion/?google_cvt=1&ev=conversion&aw_id=AW-123456789&value=10&currency_code=USD&oid=ORD-77&gclid=abc123"
     );
     const d = GoogleAdsParser.parse(r);
 
@@ -132,6 +132,13 @@ describe("GoogleAdsParser.parse", () => {
     expect(d.eventName).toBe("conversion");
     expect(d.meta.conversionId).toBe("AW-123456789");
     expect(d.meta.value).toBe(10);
+    expect(d.ecommerce).toEqual({
+      items: [],
+      value: 10,
+      currency: "USD",
+      transaction_id: "ORD-77",
+      isPurchase: true,
+    });
   });
 
   it("decodes viewthrough conversion events and extracts path conversion id", () => {

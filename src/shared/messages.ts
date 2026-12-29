@@ -30,7 +30,7 @@ export type PanelToBackgroundMessage =
   | { type: "mainworld-resources"; resources: MainWorldResource[] }
   | { type: "clear-tab"; tabId: number }
   | { type: "set-capture-enabled"; enabled: boolean }
-  | { type: "set-record-scope"; thisTab: boolean; allTabs: boolean }
+  | { type: "set-preserve-log"; preserveLog: boolean }
   | { type: "set-settings"; settings: Partial<CaptureSettings> };
 
 export type BackgroundResponse =

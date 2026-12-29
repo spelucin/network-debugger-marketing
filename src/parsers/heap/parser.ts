@@ -29,6 +29,29 @@ export const HeapParser: MarketingParser = {
   parse(request: RawRequest): DecodedEvent {
     const url = safeUrl(request.url);
     const pathname = url?.pathname ?? "";
+    const hostname = url?.hostname.toLowerCase() ?? "";
+
+    if (hostname === "cdn.heapanalytics.com" || pathname.endsWith(".js")) {
+      const appId = pathname.match(/heap-(\d+)\.js$/i)?.[1];
+      const context: Parameter[] = [];
+      if (appId) {
+        context.push(makeParam("heap", "app_id", appId, "context", "id"));
+      }
+      url?.searchParams.forEach((v, k) => {
+        context.push(makeParam("heap", k, v, "context"));
+      });
+      return {
+        platform: "heap",
+        eventName: "SDK Load",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          ...(appId ? { projectId: appId } : {}),
+          protocol: "Heap Analytics SDK",
+        },
+      };
+    }
 
     let body: Record<string, unknown> = {};
     if (isPlainObject(request.body)) {

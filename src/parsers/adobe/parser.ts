@@ -6,6 +6,10 @@ import type {
   RawRequest,
 } from "../../core/types";
 import { isPlainObject, toNumber, tryJsonParse } from "../../core/url";
+import {
+  detectServerSide,
+  toServerSideInfo,
+} from "../../shared/detection/server-side";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -86,7 +90,8 @@ export const AdobeParser: MarketingParser = {
       hostMatches(host, "adobedc.net") ||
       hostMatches(host, "assets.adobedtm.com") ||
       hostMatches(host, "launch.adobe.com") ||
-      hostMatches(host, "everesttech.net")
+      hostMatches(host, "everesttech.net") ||
+      detectServerSide(url)?.platform === "adobe"
     );
   },
 
@@ -107,9 +112,15 @@ export const AdobeParser: MarketingParser = {
       };
     }
 
-    // 2. Adobe Experience Platform Web SDK (Alloy / Edge Network)
-    if (hostMatches(host, "adobedc.net")) {
-      return parseEdgeNetwork(request, url);
+    const ss = url ? detectServerSide(url) : null;
+    const serverSide = ss ? toServerSideInfo(ss) : undefined;
+
+    // 2. Adobe Experience Platform Web SDK (Alloy / Edge Network or 1P Edge)
+    if (
+      hostMatches(host, "adobedc.net") ||
+      /^\/ee\/(?:[a-z0-9-]+\/)?v\d+\/(?:interact|collect)\b/.test(path)
+    ) {
+      return parseEdgeNetwork(request, url, serverSide);
     }
 
     // 3. Adobe Target
@@ -175,11 +186,15 @@ export const AdobeParser: MarketingParser = {
     }
 
     // 6. Adobe Analytics (AppMeasurement: /b/ss/<rsid>/...)
-    return parseAppMeasurement(request, path);
+    return parseAppMeasurement(request, path, serverSide);
   },
 };
 
-function parseAppMeasurement(request: RawRequest, path: string): DecodedEvent {
+function parseAppMeasurement(
+  request: RawRequest,
+  path: string,
+  serverSide?: DecodedEvent["serverSide"]
+): DecodedEvent {
   const rsid = path.match(/\/b\/ss\/([^/]+)\//)?.[1];
   const bodyParams = isPlainObject(request.body)
     ? (request.body as Record<string, string | string[]>)
@@ -228,17 +243,22 @@ function parseAppMeasurement(request: RawRequest, path: string): DecodedEvent {
   const items = parseAdobeProducts(productsStr);
   const txId = stringValue(q.purchaseID) || stringValue(q.transactionID) || undefined;
   const currency = stringValue(q.cc).toUpperCase() || undefined;
+  const eventsTokens = stringValue(q.events)
+    .split(",")
+    .map((t) => t.trim().split(/[:=]/)[0]?.toLowerCase() ?? "");
+  const isPurchase = eventsTokens.includes("purchase") || txId !== undefined;
   const totalFromItems = items.reduce(
     (sum, it) => sum + (it.price ?? 0) * (it.quantity ?? 1),
     0
   );
   const ecommerce: EcommerceData | undefined =
-    items.length > 0 || txId !== undefined
+    isPurchase || items.length > 0 || txId !== undefined
       ? {
           items,
           value: totalFromItems > 0 ? Math.round(totalFromItems * 100) / 100 : undefined,
           currency,
           transaction_id: txId,
+          ...(isPurchase ? { isPurchase: true } : {}),
         }
       : undefined;
 
@@ -249,14 +269,21 @@ function parseAppMeasurement(request: RawRequest, path: string): DecodedEvent {
     customParameters: custom,
     contextParameters: context,
     ecommerce,
+    ...(serverSide ? { serverSide } : {}),
     meta: {
       projectId: rsid,
-      protocol: "Adobe Analytics (AppMeasurement)",
+      protocol: serverSide
+        ? "Adobe Analytics (First-Party CNAME)"
+        : "Adobe Analytics (AppMeasurement)",
     },
   };
 }
 
-function parseEdgeNetwork(request: RawRequest, url: URL | undefined): DecodedEvent {
+function parseEdgeNetwork(
+  request: RawRequest,
+  url: URL | undefined,
+  serverSide?: DecodedEvent["serverSide"]
+): DecodedEvent {
   const configId = url?.searchParams.get("configId") ?? undefined;
   const bodyObj = isPlainObject(request.body)
     ? request.body
@@ -302,15 +329,65 @@ function parseEdgeNetwork(request: RawRequest, url: URL | undefined): DecodedEve
     for (const v of vals) context.push(makeParam("adobe", k, v, "context"));
   }
 
+  // Extract AEP Web SDK XDM commerce + productListItems
+  const commerce = isPlainObject(xdm.commerce) ? xdm.commerce : {};
+  const order = isPlainObject(commerce.order) ? commerce.order : {};
+  const rawItems = Array.isArray(xdm.productListItems) ? xdm.productListItems : [];
+  const items: EcommerceItem[] = rawItems.filter(isPlainObject).map((entry) => {
+    const qty = toNumber(entry.quantity);
+    const lineTotal = toNumber(entry.priceTotal);
+    const unitPrice =
+      lineTotal !== undefined && qty && qty > 0
+        ? Math.round((lineTotal / qty) * 100) / 100
+        : lineTotal;
+    return {
+      item_id: entry.SKU != null ? String(entry.SKU) : undefined,
+      item_name: entry.name != null ? String(entry.name) : undefined,
+      price: unitPrice,
+      quantity: qty,
+      currency:
+        typeof entry.currencyCode === "string"
+          ? entry.currencyCode.toUpperCase()
+          : undefined,
+    };
+  });
+  const orderValue = toNumber(order.priceTotal);
+  const orderCurrency =
+    typeof order.currencyCode === "string" && order.currencyCode
+      ? order.currencyCode.toUpperCase()
+      : undefined;
+  const purchaseId =
+    typeof order.purchaseID === "string" && order.purchaseID
+      ? order.purchaseID
+      : undefined;
+  const isPurchase =
+    eventType.toLowerCase() === "commerce.purchases" ||
+    isPlainObject(commerce.purchases) ||
+    purchaseId !== undefined;
+  const ecommerce: EcommerceData | undefined =
+    isPurchase || items.length > 0 || orderValue !== undefined
+      ? {
+          items,
+          value: orderValue,
+          currency: orderCurrency,
+          transaction_id: purchaseId,
+          ...(isPurchase ? { isPurchase: true } : {}),
+        }
+      : undefined;
+
   return {
     platform: "adobe",
     eventName: eventType,
     standardParameters: standard,
     customParameters: custom,
     contextParameters: context,
+    ecommerce,
+    ...(serverSide ? { serverSide } : {}),
     meta: {
       projectId: configId,
-      protocol: "Adobe Experience Platform Web SDK",
+      protocol: serverSide
+        ? "Adobe Experience Edge (First-Party)"
+        : "Adobe Experience Platform Web SDK",
     },
   };
 }

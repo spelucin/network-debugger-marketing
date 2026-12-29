@@ -1,5 +1,15 @@
-import type { DecodedEvent, Parameter, RawRequest } from "../../core/types";
-import { isPlainObject, tryJsonParse } from "../../core/url";
+import type {
+  DecodedEvent,
+  EcommerceData,
+  EcommerceItem,
+  Parameter,
+  RawRequest,
+} from "../../core/types";
+import { isPlainObject, toNumber, tryJsonParse } from "../../core/url";
+import {
+  detectServerSide,
+  toServerSideInfo,
+} from "../../shared/detection/server-side";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -61,17 +71,37 @@ export const SnapchatParser: MarketingParser = {
   canParse(request: RawRequest): boolean {
     const url = safeUrl(request.url);
     if (!url) return false;
-    const host = url.hostname;
+    const host = url.hostname.toLowerCase();
     return (
       host === "tr.snapchat.com" ||
       host === "tr6.snapchat.com" ||
-      host === "gcp.api.snapchat.com"
+      host === "gcp.api.snapchat.com" ||
+      (host === "sc-static.net" && url.pathname.startsWith("/scevent"))
     );
   },
 
   parse(raw: RawRequest): DecodedEvent {
     const url = safeUrl(raw.url);
     const searchParams = url?.searchParams;
+    if (
+      url &&
+      (url.hostname.toLowerCase() === "sc-static.net" || url.pathname.endsWith(".js"))
+    ) {
+      const context: Parameter[] = [];
+      searchParams?.forEach((v, k) => {
+        context.push(makeParam("snapchat", k, v, "context"));
+      });
+      return {
+        platform: "snapchat",
+        eventName: "SDK Load",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          protocol: "Snap Pixel SDK",
+        },
+      };
+    }
     let body: SnapchatBody = {};
 
     if (isPlainObject(raw.body)) {
@@ -145,15 +175,71 @@ export const SnapchatParser: MarketingParser = {
       }
     }
 
+    const rawPrice = toNumber(body.price ?? searchParams?.get("price"));
+    const rawCurrency = body.currency ?? searchParams?.get("currency");
+    const currency =
+      typeof rawCurrency === "string" && rawCurrency
+        ? rawCurrency.toUpperCase()
+        : undefined;
+    const txRaw = body.transaction_id ?? searchParams?.get("transaction_id");
+    const transactionId =
+      typeof txRaw === "string" && txRaw ? txRaw : undefined;
+    const itemCategory =
+      typeof (body.item_category ?? searchParams?.get("item_category")) === "string"
+        ? String(body.item_category ?? searchParams?.get("item_category"))
+        : undefined;
+    const rawItemIds = body.item_ids ?? searchParams?.get("item_ids");
+    let items: EcommerceItem[] = [];
+    if (Array.isArray(rawItemIds)) {
+      items = rawItemIds.map((id) => ({
+        item_id: String(id),
+        ...(itemCategory ? { category: itemCategory } : {}),
+      }));
+    } else if (typeof rawItemIds === "string" && rawItemIds) {
+      const parsedIds = tryJsonParse(rawItemIds);
+      const list = Array.isArray(parsedIds)
+        ? parsedIds
+        : rawItemIds.split(",").map((s) => s.trim()).filter(Boolean);
+      items = list.map((id) => ({
+        item_id: String(id),
+        ...(itemCategory ? { category: itemCategory } : {}),
+      }));
+    }
+
+    const isPurchase = eventName.toUpperCase() === "PURCHASE";
+    const ecommerce: EcommerceData | undefined =
+      isPurchase || rawPrice !== undefined || items.length > 0 || transactionId !== undefined
+        ? {
+            items,
+            value: rawPrice,
+            currency,
+            transaction_id: transactionId,
+            ...(isPurchase ? { isPurchase: true } : {}),
+          }
+        : undefined;
+
+    const ss = url ? detectServerSide(url) : null;
+    const dedupRaw =
+      body.client_dedup_id ??
+      body.event_id ??
+      ctx.client_dedup_id ??
+      searchParams?.get("client_dedup_id") ??
+      searchParams?.get("event_id");
+    const eventId =
+      typeof dedupRaw === "string" && dedupRaw ? dedupRaw : undefined;
+
     return {
       platform: "snapchat",
       eventName,
       standardParameters: standard,
       customParameters: [],
       contextParameters: context,
+      ecommerce,
+      ...(ss ? { serverSide: toServerSideInfo(ss) } : {}),
       meta: {
         pixelId: pixelId ?? undefined,
-        protocol: "Snap Pixel",
+        ...(eventId ? { eventId } : {}),
+        protocol: ss ? "Snapchat Conversions API" : "Snap Pixel",
       },
     };
   },

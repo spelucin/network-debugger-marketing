@@ -1,6 +1,13 @@
 import type { DecodedEvent, Parameter, RawRequest } from "../../core/types";
 import { makeParam, type MarketingParser } from "../types";
 
+const HUBSPOT_LOADER_HOSTS = new Set([
+  "js.hs-scripts.com",
+  "js.hs-analytics.net",
+  "js.hsadspixel.net",
+  "js.hsforms.net",
+]);
+
 export const HubSpotParser: MarketingParser = {
   id: "hubspot",
   platform: "hubspot",
@@ -8,8 +15,10 @@ export const HubSpotParser: MarketingParser = {
   canParse(req: RawRequest): boolean {
     try {
       const url = new URL(req.url);
-      const hostname = url.hostname;
+      const hostname = url.hostname.toLowerCase();
       const path = url.pathname;
+
+      if (HUBSPOT_LOADER_HOSTS.has(hostname)) return true;
 
       const isHubSpotHost =
         hostname === "track.hubspot.com" || hostname.endsWith(".hubspot.com");
@@ -24,7 +33,31 @@ export const HubSpotParser: MarketingParser = {
 
   parse(req: RawRequest): DecodedEvent {
     const url = new URL(req.url);
+    const hostname = url.hostname.toLowerCase();
     const params = url.searchParams;
+
+    if (HUBSPOT_LOADER_HOSTS.has(hostname) || url.pathname.endsWith(".js")) {
+      const portalId = url.pathname.match(/\/(\d+)\.js$/i)?.[1];
+      const standard: Parameter[] = [];
+      const context: Parameter[] = [];
+      if (portalId) {
+        standard.push(makeParam("hubspot", "portal_id", portalId, "standard", "id"));
+      }
+      params.forEach((v, k) => {
+        context.push(makeParam("hubspot", k, v, "context"));
+      });
+      return {
+        platform: "hubspot",
+        eventName: "SDK Load",
+        standardParameters: standard,
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          ...(portalId ? { projectId: portalId, measurementId: portalId } : {}),
+          protocol: "HubSpot Tracking SDK",
+        },
+      };
+    }
 
     const projectId = params.get("a") ?? "";
     const measurementId = params.get("a") ?? "";

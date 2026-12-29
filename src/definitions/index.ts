@@ -16,6 +16,11 @@ import { HUBSPOT_DEFINITION_MAP, HUBSPOT_DOCS } from "./hubspot";
 import { LINKEDIN_DEFINITION_MAP, LINKEDIN_DOCS } from "./linkedin";
 import { SNAPCHAT_DEFINITION_MAP, SNAPCHAT_DOCS } from "./snapchat";
 import { TWITTER_DEFINITION_MAP, TWITTER_DOCS } from "./twitter";
+import {
+  OPENAI_ADS_DEFINITION_MAP,
+  OPENAI_ADS_DOCS,
+  OPENAI_ADS_KNOWN_EVENTS,
+} from "./openai-ads";
 import type { ParameterDefinition } from "./types";
 
 export * from "./types";
@@ -27,7 +32,7 @@ export { MATOMO_DOCS } from "./matomo";
 export { MIXPANEL_DOCS } from "./mixpanel";
 export { UA_DOCS } from "./universal-analytics";
 export { PINTEREST_DOCS } from "./pinterest";
-export { CRITEO_DOCS, HUBSPOT_DOCS, LINKEDIN_DOCS, SNAPCHAT_DOCS, TWITTER_DOCS };
+export { CRITEO_DOCS, HUBSPOT_DOCS, LINKEDIN_DOCS, SNAPCHAT_DOCS, TWITTER_DOCS, OPENAI_ADS_DOCS, OPENAI_ADS_KNOWN_EVENTS };
 
 
 const GA4_EVENT_PREFIXES = ["epn.", "ep.", "upn.", "up.", "seg."];
@@ -46,6 +51,13 @@ export function bareName(platform: Platform, key: string): string {
     const { base, subKey } = splitBracketKey(key);
     if (base === "cd" || base === "ud") return subKey ?? base;
     return base;
+  }
+  if (platform === "openai_ads") {
+    const { base, subKey } = splitBracketKey(key);
+    if (base === "data" || base === "custom_data" || base === "user" || base === "user_data") {
+      return subKey ?? base;
+    }
+    return key;
   }
   return key;
 }
@@ -113,6 +125,7 @@ export function getDefinition(
     optimizely: undefined,
     hubspot: HUBSPOT_DEFINITION_MAP,
     hotjar: undefined,
+    openai_ads: OPENAI_ADS_DEFINITION_MAP,
     unknown: undefined,
   };
   return maps[platform]?.get(name);
@@ -206,7 +219,9 @@ export function knownEvent(
           ? TIKTOK_KNOWN_EVENTS
           : platform === "google_ads"
             ? GOOGLE_ADS_KNOWN_EVENTS
-            : [];
+            : platform === "openai_ads"
+              ? OPENAI_ADS_KNOWN_EVENTS
+              : [];
   return list.find(
     (e) => e.name.toLowerCase() === eventName.toLowerCase()
   );

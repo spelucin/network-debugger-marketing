@@ -34,6 +34,13 @@ describe("BingParser.parse", () => {
     // UET merges context and ecommerce params into one display list.
     expect(d.contextParameters.some((p) => p.key === "ti")).toBe(true);
     expect(d.contextParameters.some((p) => p.key === "ecomm_pagetype")).toBe(true);
+    expect(d.ecommerce).toEqual({
+      items: [{ item_id: "SKU1" }],
+      value: 49.99,
+      currency: "USD",
+      transaction_id: undefined,
+      isPurchase: true,
+    });
   });
 
   it("defaults the event name to pageview and tolerates a missing tag id", () => {

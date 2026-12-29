@@ -14,7 +14,7 @@ A Chrome extension that shows the marketing requests your browser sends to GA4, 
 
 ## Supported platforms
 
-GA4 · Google Ads · Meta · TikTok · Google Tag Manager · Microsoft Clarity · Amplitude · Mixpanel · Matomo · LinkedIn · Reddit · Pinterest · Bing · Twitter/X · Snapchat · Adobe · Segment · Heap · Criteo · HubSpot · Hotjar · Piwik · Optimizely · YouTube
+GA4 · Google Ads · OpenAI Ads · Meta · TikTok · Google Tag Manager · Microsoft Clarity · Amplitude · Mixpanel · Matomo · LinkedIn · Reddit · Pinterest · Bing · Twitter/X · Snapchat · Adobe · Segment · Heap · Criteo · HubSpot · Hotjar · Piwik · Optimizely · YouTube
 
 ## Getting started
 

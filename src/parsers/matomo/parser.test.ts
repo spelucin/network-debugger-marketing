@@ -59,8 +59,10 @@ describe("MatomoParser.parse", () => {
     });
     const d = MatomoParser.parse(r);
 
+    expect(d.eventName).toBe("Ecommerce Order");
     expect(d.ecommerce?.transaction_id).toBe("ORDER-9");
     expect(d.ecommerce?.value).toBe(59.8);
+    expect(d.ecommerce?.isPurchase).toBe(true);
     expect(d.ecommerce?.items[0]).toMatchObject({
       item_id: "SKU1",
       item_name: "Shoe",

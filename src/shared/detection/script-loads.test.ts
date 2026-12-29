@@ -111,7 +111,24 @@ describe("identifySdkScript", () => {
 
   it("returns null for unrelated urls", () => {
     expect(identifySdkScript("https://example.com/app.js", "script")).toBeNull();
+    expect(identifySdkScript("https://api.openai.com/v1/responses", "script")).toBeNull();
     expect(identifySdkScript(undefined, "script")).toBeNull();
+  });
+
+  it("flags OpenAI Ads oaiq SDK scripts", () => {
+    expect(
+      identifySdkScript("https://bzrcdn.openai.com/sdk/oaiq.min.js", "script")
+    ).toEqual({
+      platform: "openai_ads",
+      label: "OpenAI Ads Pixel",
+    });
+    expect(
+      identifySdkScript("https://bzrcdn.openai.com/sdk/oaiq.min.js?pid=px_abc", "script")
+    ).toEqual({
+      platform: "openai_ads",
+      label: "OpenAI Ads Pixel",
+      scriptId: "px_abc",
+    });
   });
 
   it("detects Google Tag Gateway loaders on first-party paths", () => {

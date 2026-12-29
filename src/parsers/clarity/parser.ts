@@ -45,6 +45,32 @@ export const ClarityParser: MarketingParser = {
   parse(request: RawRequest): DecodedEvent {
     const url = safeUrl(request.url);
     const q = request.queryParams;
+    const tagMatch = url?.pathname.match(/^\/tag\/([^/?&#]+)/);
+    const isSdkLoader =
+      Boolean(tagMatch) || (url !== undefined && url.pathname.endsWith(".js"));
+    if (isSdkLoader) {
+      const tagProjectId = tagMatch?.[1] || extractProjectId(q, request.body);
+      const context: Parameter[] = [];
+      for (const [key, rawValue] of Object.entries(q)) {
+        const values = Array.isArray(rawValue) ? rawValue : [rawValue];
+        for (const value of values) {
+          context.push(makeParam("clarity", key, value, "context"));
+        }
+      }
+      return {
+        platform: "clarity",
+        eventName: "SDK Load",
+        standardParameters: tagProjectId
+          ? [makeParam("clarity", "project_id", tagProjectId, "standard", "id")]
+          : [],
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          projectId: tagProjectId,
+          protocol: "Microsoft Clarity SDK",
+        },
+      };
+    }
     const isPageview =
       url !== undefined && (url.pathname === "/c.gif" || url.pathname.startsWith("/c.gif"));
     const isSession =

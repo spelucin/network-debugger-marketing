@@ -26,6 +26,7 @@ export type Platform =
   | "optimizely"
   | "hubspot"
   | "hotjar"
+  | "openai_ads"
   | "unknown";
 
 export const PLATFORMS: readonly Platform[] = [
@@ -54,6 +55,7 @@ export const PLATFORMS: readonly Platform[] = [
   "optimizely",
   "hubspot",
   "hotjar",
+  "openai_ads",
   "unknown",
 ];
 
@@ -93,6 +95,7 @@ export const PLATFORM_INFO: Record<Platform, PlatformInfo> = {
   optimizely: { id: "optimizely", label: "Optimizely", shortLabel: "OPT" },
   hubspot: { id: "hubspot", label: "HubSpot", shortLabel: "HUBSPOT" },
   hotjar: { id: "hotjar", label: "Hotjar", shortLabel: "HOTJAR" },
+  openai_ads: { id: "openai_ads", label: "OpenAI Ads", shortLabel: "OPENAI" },
   unknown: { id: "unknown", label: "Unknown", shortLabel: "UNKNOWN" },
 };
 
@@ -125,10 +128,21 @@ export interface EcommerceItem {
   quantity?: number;
   brand?: string;
   category?: string;
+  item_category2?: string;
+  item_category3?: string;
+  item_category4?: string;
+  item_category5?: string;
   item_variant?: string;
   coupon?: string;
+  discount?: number;
+  affiliation?: string;
+  item_list_id?: string;
+  item_list_name?: string;
+  location_id?: string;
   currency?: string;
   position?: number;
+  /** Item-scoped custom parameters / custom dimensions (e.g. GA4 k0/v0). */
+  custom?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -141,6 +155,8 @@ export interface EcommerceData {
   tax?: number;
   coupon?: string;
   affiliation?: string;
+  /** True when the event represents a completed purchase / order conversion. */
+  isPurchase?: boolean;
 }
 
 export interface RawRequest {
@@ -178,6 +194,29 @@ export interface GatewayInfo {
   pathPrefix: string;
 }
 
+export type ServerSideKind =
+  | "sgtm"
+  | "capi"
+  | "capi_gateway"
+  | "first_party_proxy";
+
+export type ServerSideBadge = "sGTM" | "CAPI" | "MP" | "1P";
+
+/** Browser-visible server-side endpoint / collector metadata. */
+export interface ServerSideInfo {
+  kind: ServerSideKind;
+  /** Compact UI badge label. */
+  badge: ServerSideBadge;
+  /** Descriptive transport label, e.g. "Server-Side GTM", "Meta CAPI Gateway". */
+  label: string;
+  /** Receiving endpoint hostname (lowercased). */
+  host: string;
+  /** Endpoint path, e.g. "/g/collect" or "/v19.0/12345/events". */
+  endpoint?: string;
+  /** Managed sGTM host provider when identifiable ("Stape", "TAGGRS", "Addingwell", "Google Cloud"). */
+  provider?: string;
+}
+
 export interface DecodedEvent {
   platform: Platform;
   eventName: string;
@@ -188,6 +227,8 @@ export interface DecodedEvent {
   meta: PlatformMeta;
   /** Present when the request was served via first-party Google Tag Gateway. */
   gateway?: GatewayInfo;
+  /** Present when the request targets a server-side tagging / CAPI / 1P proxy endpoint. */
+  serverSide?: ServerSideInfo;
 }
 
 export interface MarketingRequest {
@@ -205,45 +246,38 @@ export interface MarketingRequest {
   decoded?: DecodedEvent;
   /** Present when the request was served via first-party Google Tag Gateway. */
   gateway?: GatewayInfo;
+  /** Present when the request targets a server-side tagging / CAPI / 1P proxy endpoint. */
+  serverSide?: ServerSideInfo;
   unknown: boolean;
   sizeBytes?: number;
 }
 
 /**
- * Capture = network interception. Always on by default, like a network
- * inspector: every matching request is stored regardless of recording.
- *
- * The panel boots into capture-only mode (neither recording scope active):
- * requests stream in live, but the view is transient and starts fresh on
- * every navigation. Recording is strictly opt-in:
- *   - recordThisTab: keep the current tab's requests; switching tabs resets.
- *   - recordAllTabs: keep everything from every tab and domain; never resets.
+ * Network capture settings — modeled directly after Chrome DevTools' Network
+ * panel so behavior is immediately familiar:
+ *   - captureEnabled ("Record network log"): on by default. When paused,
+ *     existing requests stay visible and new ones are ignored.
+ *   - preserveLog ("Preserve log"): off by default. When off, reloading or
+ *     navigating a tab clears only that tab's log; when on, requests are kept
+ *     across navigations and reloads.
+ *   - Logs are strictly per-tab: switching tabs never clears any tab's log.
  */
 export interface CaptureSettings {
   captureEnabled: boolean;
-  recordThisTab: boolean;
-  recordAllTabs: boolean;
-  /** How the request list lays out captured traffic. */
-  listView: "grouped" | "history";
+  preserveLog: boolean;
+  /** How the request list lays out captured traffic ("history" = chronological like DevTools). */
+  listView: "history" | "grouped";
   retainLimit: number;
   theme: "system" | "light" | "dark";
 }
 
 export const DEFAULT_SETTINGS: CaptureSettings = {
   captureEnabled: true,
-  // Capture-only by default: interception runs, but the view stays transient
-  // until the user explicitly turns on a recording scope in the header.
-  recordThisTab: false,
-  recordAllTabs: false,
-  listView: "grouped",
+  preserveLog: false,
+  listView: "history",
   retainLimit: 5000,
   theme: "system",
 };
-
-/** True when either recording scope is active. */
-export function isRecording(settings: CaptureSettings): boolean {
-  return settings.recordThisTab || settings.recordAllTabs;
-}
 
 export interface CaptureSnapshot {
   requests: MarketingRequest[];
@@ -278,6 +312,8 @@ export interface CaptureStats {
   perf: MatcherPerf;
   /** Set when first-party Google Tag Gateway traffic is observed on the tab. */
   gateway?: GatewayInfo;
+  /** Set when server-side tagging / CAPI / 1P proxy traffic is observed on the tab. */
+  serverSide?: ServerSideInfo;
 }
 
 export const EMPTY_CAPTURE_STATS: CaptureStats = {

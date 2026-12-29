@@ -1,5 +1,9 @@
-import type { DecodedEvent, Parameter, RawRequest } from "../../core/types";
-import { isPlainObject, tryJsonParse } from "../../core/url";
+import type { DecodedEvent, EcommerceData, Parameter, RawRequest } from "../../core/types";
+import { isPlainObject, toNumber, tryJsonParse } from "../../core/url";
+import {
+  detectServerSide,
+  toServerSideInfo,
+} from "../../shared/detection/server-side";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -105,11 +109,42 @@ export const MixpanelParser: MarketingParser = {
   canParse(request: RawRequest): boolean {
     const url = safeUrl(request.url);
     if (!url) return false;
-    const host = url.hostname;
-    return host === "mixpanel.com" || host.endsWith(".mixpanel.com");
+    const host = url.hostname.toLowerCase();
+    if (
+      host === "mixpanel.com" ||
+      host.endsWith(".mixpanel.com") ||
+      host === "mxpnl.com" ||
+      host.endsWith(".mxpnl.com")
+    ) {
+      return true;
+    }
+    return detectServerSide(url, request.bodyText)?.platform === "mixpanel";
   },
 
   parse(request: RawRequest): DecodedEvent {
+    const reqUrl = safeUrl(request.url);
+    const reqHost = reqUrl?.hostname.toLowerCase() ?? "";
+    if (
+      reqHost === "mxpnl.com" ||
+      reqHost.endsWith(".mxpnl.com") ||
+      reqUrl?.pathname.endsWith(".js")
+    ) {
+      const context: Parameter[] = [];
+      reqUrl?.searchParams.forEach((v, k) => {
+        context.push(makeParam("mixpanel", k, v, "context"));
+      });
+      return {
+        platform: "mixpanel",
+        eventName: "SDK Load",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          protocol: "Mixpanel SDK",
+        },
+      };
+    }
+
     const extracted = extractEventsFromRequest(request);
 
     if (extracted.length === 0) {
@@ -184,17 +219,47 @@ export const MixpanelParser: MarketingParser = {
       context.push(makeParam("mixpanel", key, value, "context"));
     }
 
+    const isPurchase = /^(purchase|order completed|\$purchase|complete purchase)$/i.test(
+      eventName
+    );
+    const revValue = toNumber(
+      props.$revenue ?? props.revenue ?? props.value ?? props.total
+    );
+    const revCurrency =
+      typeof props.currency === "string" && props.currency
+        ? props.currency.toUpperCase()
+        : undefined;
+    const revTxId =
+      typeof (props.transaction_id ?? props.order_id) === "string"
+        ? String(props.transaction_id ?? props.order_id)
+        : undefined;
+    const ecommerce: EcommerceData | undefined =
+      isPurchase || revValue !== undefined
+        ? {
+            items: [],
+            value: revValue,
+            currency: revCurrency,
+            transaction_id: revTxId,
+            ...(isPurchase ? { isPurchase: true } : {}),
+          }
+        : undefined;
+
+    const url = safeUrl(request.url);
+    const ss = url ? detectServerSide(url, request.bodyText) : null;
+
     return {
       platform: "mixpanel",
       eventName,
       standardParameters: standard,
       customParameters: custom,
       contextParameters: context,
+      ecommerce,
+      ...(ss ? { serverSide: toServerSideInfo(ss) } : {}),
       meta: {
         token,
         projectId: token,
         measurementId: token,
-        protocol: "Mixpanel",
+        protocol: ss ? "Mixpanel First-Party Proxy" : "Mixpanel",
       },
     };
   },

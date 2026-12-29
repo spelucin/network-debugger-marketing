@@ -6,6 +6,10 @@ import type {
   RawRequest,
 } from "../../core/types";
 import { isPlainObject, toNumber, tryJsonParse } from "../../core/url";
+import {
+  detectServerSide,
+  toServerSideInfo,
+} from "../../shared/detection/server-side";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -36,7 +40,10 @@ const SEGMENT_ENDPOINT_TYPES: Record<string, string> = {
   batch: "batch",
 };
 
-function extractSegmentEcommerce(props: Record<string, unknown>): EcommerceData | undefined {
+function extractSegmentEcommerce(
+  props: Record<string, unknown>,
+  isPurchase: boolean
+): EcommerceData | undefined {
   const products = Array.isArray(props.products) ? props.products : [];
   const items: EcommerceItem[] = products.filter(isPlainObject).map((p) => ({
     item_id:
@@ -53,6 +60,7 @@ function extractSegmentEcommerce(props: Record<string, unknown>): EcommerceData 
     category: p.category != null ? String(p.category) : undefined,
     brand: p.brand != null ? String(p.brand) : undefined,
     item_variant: p.variant != null ? String(p.variant) : undefined,
+    coupon: p.coupon != null ? String(p.coupon) : undefined,
   }));
 
   const value = toNumber(props.total ?? props.revenue ?? props.value);
@@ -62,8 +70,15 @@ function extractSegmentEcommerce(props: Record<string, unknown>): EcommerceData 
       : undefined;
   const txId =
     props.order_id != null ? String(props.order_id) : undefined;
+  const shipping = toNumber(props.shipping);
+  const tax = toNumber(props.tax);
+  const coupon = typeof props.coupon === "string" && props.coupon ? props.coupon : undefined;
+  const affiliation =
+    typeof props.affiliation === "string" && props.affiliation
+      ? props.affiliation
+      : undefined;
 
-  if (items.length === 0 && value === undefined && txId === undefined) {
+  if (!isPurchase && items.length === 0 && value === undefined && txId === undefined) {
     return undefined;
   }
   return {
@@ -71,6 +86,11 @@ function extractSegmentEcommerce(props: Record<string, unknown>): EcommerceData 
     value,
     currency,
     transaction_id: txId,
+    shipping,
+    tax,
+    coupon,
+    affiliation,
+    ...(isPurchase ? { isPurchase: true } : {}),
   };
 }
 
@@ -86,7 +106,8 @@ export const SegmentParser: MarketingParser = {
       hostMatches(host, "segment.io") ||
       hostMatches(host, "segment.com") ||
       host === "collect.tealiumiq.com" ||
-      host === "tags.tiqcdn.com"
+      host === "tags.tiqcdn.com" ||
+      detectServerSide(url, request.bodyText)?.platform === "segment"
     );
   },
 
@@ -209,8 +230,14 @@ export const SegmentParser: MarketingParser = {
       (typeof envelope.writeKey === "string" && envelope.writeKey) ||
       undefined;
 
+    const isSegmentPurchase =
+      callType === "track" && /^(order completed|purchase)$/i.test(eventName);
     const ecommerce =
-      callType === "track" ? extractSegmentEcommerce(props) : undefined;
+      callType === "track"
+        ? extractSegmentEcommerce(props, isSegmentPurchase)
+        : undefined;
+
+    const ss = url ? detectServerSide(url, request.bodyText) : null;
 
     return {
       platform: "segment",
@@ -219,9 +246,10 @@ export const SegmentParser: MarketingParser = {
       customParameters: custom,
       contextParameters: context,
       ecommerce,
+      ...(ss ? { serverSide: toServerSideInfo(ss) } : {}),
       meta: {
         projectId: writeKey,
-        protocol: "Segment Tracking API",
+        protocol: ss ? "Segment First-Party Proxy" : "Segment Tracking API",
       },
     };
   },
@@ -265,12 +293,35 @@ function parseTealiumCollect(request: RawRequest): DecodedEvent {
     }
   }
 
+  const orderId =
+    merged.order_id != null && String(merged.order_id)
+      ? String(merged.order_id)
+      : undefined;
+  const orderValue = toNumber(merged.order_total ?? merged.order_subtotal);
+  const orderCurrency =
+    typeof merged.order_currency === "string" && merged.order_currency
+      ? merged.order_currency.toUpperCase()
+      : undefined;
+  const isTealiumPurchase =
+    /^(purchase|order|order_completed)$/i.test(eventName) || orderId !== undefined;
+  const ecommerce: EcommerceData | undefined =
+    isTealiumPurchase || orderValue !== undefined
+      ? {
+          items: [],
+          value: orderValue,
+          currency: orderCurrency,
+          transaction_id: orderId,
+          ...(isTealiumPurchase ? { isPurchase: true } : {}),
+        }
+      : undefined;
+
   return {
     platform: "segment",
     eventName,
     standardParameters: standard,
     customParameters: custom,
     contextParameters: context,
+    ecommerce,
     meta: {
       projectId,
       protocol: "Tealium Collect",

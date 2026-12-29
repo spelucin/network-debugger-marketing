@@ -46,11 +46,16 @@ describe("UniversalAnalyticsParser.canParse", () => {
     expect(UniversalAnalyticsParser.canParse(r)).toBe(false);
   });
 
-  it("rejects non-GA hosts", () => {
-    const r = rawRequest("https://example.com/j/collect?v=1&tid=UA-1-1", {
+  it("rejects non-GA hosts without sGTM signature and accepts sGTM custom hosts", () => {
+    const nonUa = rawRequest("https://example.com/j/collect?foo=bar", {
+      queryParams: queryParams("foo=bar"),
+    });
+    expect(UniversalAnalyticsParser.canParse(nonUa)).toBe(false);
+
+    const sgtmUa = rawRequest("https://example.com/j/collect?v=1&tid=UA-1-1", {
       queryParams: queryParams("v=1&tid=UA-1-1"),
     });
-    expect(UniversalAnalyticsParser.canParse(r)).toBe(false);
+    expect(UniversalAnalyticsParser.canParse(sgtmUa)).toBe(true);
   });
 });
 

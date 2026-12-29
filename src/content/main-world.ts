@@ -11,6 +11,7 @@
 // isolated-world relay via window.postMessage.
 import { classifyBeacon, looksTracked } from "../shared/trackers";
 import { identifySdkScript } from "../shared/detection/script-loads";
+import { mayNeedBodyInspection } from "../shared/detection/server-side";
 import { bodyToString } from "../shared/body-text";
 import type { MainWorldResource } from "../shared/messages";
 
@@ -55,10 +56,13 @@ import type { MainWorldResource } from "../shared/messages";
             : (input as Request)?.url;
       if (typeof rawUrl === "string") {
         const url = resolveUrl(rawUrl);
-        if (looksTracked(url)) {
-          const method =
-            init?.method ?? (input as Request)?.method ?? "GET";
-          report("fetch", method, url, bodyToString(init?.body));
+        const method =
+          init?.method ?? (input as Request)?.method ?? "GET";
+        const preBody = mayNeedBodyInspection(url, method)
+          ? bodyToString(init?.body)
+          : undefined;
+        if (looksTracked(url, preBody)) {
+          report("fetch", method, url, preBody ?? bodyToString(init?.body));
         }
       }
     } catch {
@@ -89,8 +93,11 @@ import type { MainWorldResource } from "../shared/messages";
       const info = this.__ndInfo;
       if (info) {
         const url = resolveUrl(info.url);
-        if (looksTracked(url)) {
-          report("xhr", info.method, url, bodyToString(body));
+        const preBody = mayNeedBodyInspection(url, info.method)
+          ? bodyToString(body)
+          : undefined;
+        if (looksTracked(url, preBody)) {
+          report("xhr", info.method, url, preBody ?? bodyToString(body));
         }
       }
     } catch {
@@ -108,8 +115,11 @@ import type { MainWorldResource } from "../shared/messages";
     ): boolean {
       try {
         const href = resolveUrl(String(url));
-        if (looksTracked(href)) {
-          report("beacon", "POST", href, bodyToString(data));
+        const preBody = mayNeedBodyInspection(href, "POST")
+          ? bodyToString(data)
+          : undefined;
+        if (looksTracked(href, preBody)) {
+          report("beacon", "POST", href, preBody ?? bodyToString(data));
         }
       } catch {
         // Ignore.

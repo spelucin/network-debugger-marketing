@@ -32,6 +32,10 @@ describe("TwitterParser.parse", () => {
     ).toBe(true);
     // Non-standard transport keys land in context.
     expect(d.contextParameters.some((p) => p.key === "tw_document_href")).toBe(true);
+    expect(d.ecommerce).toMatchObject({
+      value: 49.9,
+      isPurchase: true,
+    });
   });
 
   it("decodes contents JSON into ecommerce parameters", () => {

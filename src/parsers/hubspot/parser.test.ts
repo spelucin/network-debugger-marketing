@@ -11,10 +11,14 @@ describe("HubSpotParser.canParse", () => {
     ).toBe(true);
   });
 
-  it("rejects hubspot hosts without a tracking pixel path", () => {
-    expect(
-      HubSpotParser.canParse(rawRequest("https://js.hs-scripts.com/123.js"))
-    ).toBe(false);
+  it("accepts HubSpot SDK loaders and rejects unrelated hosts", () => {
+    const sdkReq = rawRequest("https://js.hs-scripts.com/123.js");
+    expect(HubSpotParser.canParse(sdkReq)).toBe(true);
+    expect(HubSpotParser.parse(sdkReq)).toMatchObject({
+      platform: "hubspot",
+      eventName: "SDK Load",
+      meta: { projectId: "123", protocol: "HubSpot Tracking SDK" },
+    });
     expect(
       HubSpotParser.canParse(rawRequest("https://example.com/__ptq.gif"))
     ).toBe(false);

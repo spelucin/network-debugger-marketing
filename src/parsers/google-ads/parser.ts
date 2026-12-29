@@ -9,6 +9,10 @@ import {
   detectGoogleTagGateway,
   toGatewayInfo,
 } from "../../shared/detection/google-tag-gateway";
+import {
+  detectServerSide,
+  toServerSideInfo,
+} from "../../shared/detection/server-side";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -96,6 +100,9 @@ export const GoogleAdsParser: MarketingParser = {
     ) {
       return true;
     }
+    if (detectServerSide(url)?.platform === "google_ads") {
+      return true;
+    }
     return detectGoogleTagGateway(url)?.kind === "ads_collect";
   },
 
@@ -105,7 +112,8 @@ export const GoogleAdsParser: MarketingParser = {
     const path = url?.pathname ?? "";
 
     let eventName: string;
-    if (path.includes("viewthroughconversion")) eventName = "viewthrough_conversion";
+    if (path.endsWith(".js")) eventName = "SDK Load";
+    else if (path.includes("viewthroughconversion")) eventName = "viewthrough_conversion";
     else if (path.includes("remarketing")) eventName = "remarketing";
     else if (path.includes("interaction")) eventName = "conversion_linker";
     else if (path.includes("landing")) eventName = "landing";
@@ -179,10 +187,26 @@ export const GoogleAdsParser: MarketingParser = {
     const currencyRaw = stringValue(q.currency_code);
     const currency =
       currencyRaw !== "" ? currencyRaw.toUpperCase() : undefined;
+    const txId =
+      stringValue(q.oid) ||
+      stringValue(q.transaction_id) ||
+      (isPlainObject(dataJson) && typeof dataJson.oid === "string" ? dataJson.oid : "") ||
+      undefined;
+    const isPurchase =
+      eventName === "conversion" && (value !== undefined || txId !== undefined);
     const ecommerce: EcommerceData | undefined =
-      value !== undefined ? { items: [], value, currency } : undefined;
+      value !== undefined || txId !== undefined
+        ? {
+            items: [],
+            value,
+            currency,
+            transaction_id: txId,
+            ...(isPurchase ? { isPurchase: true } : {}),
+          }
+        : undefined;
 
     const gtg = url ? detectGoogleTagGateway(url) : null;
+    const ss = url ? detectServerSide(url) : null;
 
     return {
       platform: "google_ads",
@@ -192,6 +216,7 @@ export const GoogleAdsParser: MarketingParser = {
       contextParameters: context,
       ecommerce,
       ...(gtg ? { gateway: toGatewayInfo(gtg) } : {}),
+      ...(ss ? { serverSide: toServerSideInfo(ss) } : {}),
       meta: {
         conversionId,
         type: eventName,

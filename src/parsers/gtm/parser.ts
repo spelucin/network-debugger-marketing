@@ -3,6 +3,10 @@ import {
   detectGoogleTagGateway,
   toGatewayInfo,
 } from "../../shared/detection/google-tag-gateway";
+import {
+  detectServerSide,
+  toServerSideInfo,
+} from "../../shared/detection/server-side";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -49,6 +53,13 @@ export const GtmParser: MarketingParser = {
       }
       return true;
     }
+    const ss = detectServerSide(url);
+    if (ss && ss.platform === "gtm") {
+      if (url.pathname.endsWith("/gtag/destination") && /^AW-/i.test(stringValue(request.queryParams.id))) {
+        return false;
+      }
+      return true;
+    }
     return false;
   },
 
@@ -58,12 +69,16 @@ export const GtmParser: MarketingParser = {
     const q = request.queryParams;
     const tagId = stringValue(q.id);
     const gtg = url ? detectGoogleTagGateway(url) : null;
+    const ss = url ? detectServerSide(url) : null;
 
     let eventName = "Tag Load";
     let protocol = "Google Tag (gtag.js)";
-    if (path.endsWith("/gtm.js")) {
+    if (path.startsWith("/_/service_worker/")) {
+      eventName = "Service Worker";
+      protocol = "Server-Side GTM (Rich Attribution)";
+    } else if (path.endsWith("/gtm.js") || (ss?.isLoader && /^GTM-/i.test(tagId))) {
       eventName = "Container Load";
-      protocol = "Google Tag Manager (gtm.js)";
+      protocol = ss ? "Server-Side GTM Loader" : "Google Tag Manager (gtm.js)";
     } else if (path.endsWith("/ns.html")) {
       eventName = "Noscript Frame";
       protocol = "Google Tag Manager (ns.html)";
@@ -98,6 +113,7 @@ export const GtmParser: MarketingParser = {
       customParameters: [],
       contextParameters: context,
       ...(gtg ? { gateway: toGatewayInfo(gtg) } : {}),
+      ...(ss ? { serverSide: toServerSideInfo(ss) } : {}),
       meta: {
         projectId: tagId || undefined,
         protocol,

@@ -117,6 +117,27 @@ export const PinterestParser: MarketingParser = {
   },
 
   parse(request: RawRequest): DecodedEvent {
+    const url = safeUrl(request.url);
+    if (
+      url &&
+      (url.hostname.toLowerCase() === "s.pinimg.com" || url.pathname.endsWith(".js"))
+    ) {
+      const context: Parameter[] = [];
+      url.searchParams.forEach((v, k) => {
+        context.push(makeParam("pinterest", k, v, "context"));
+      });
+      return {
+        platform: "pinterest",
+        eventName: "SDK Load",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          protocol: "Pinterest Tag SDK",
+        },
+      };
+    }
+
     const q = request.queryParams;
     const nested = parseBracketParams(q);
 
@@ -163,15 +184,31 @@ export const PinterestParser: MarketingParser = {
       }
     }
 
-    // Build ecommerce data
+    // Build ecommerce data (checkout is Pinterest's standard purchase event)
     const ecommerceItems = ed?.line_items ? buildEcommerceItems(ed.line_items) : [];
-    const ecommerce = ecommerceItems.length > 0
-      ? {
-          items: ecommerceItems,
-          value: ed?.value != null ? Number(ed.value) : undefined,
-          currency: ed?.currency as string | undefined,
-        }
-      : undefined;
+    const edValue = ed?.value != null ? toNumber(ed.value) : undefined;
+    const edCurrency =
+      typeof ed?.currency === "string" && ed.currency
+        ? ed.currency.toUpperCase()
+        : undefined;
+    const edOrderId =
+      ed?.order_id != null && String(ed.order_id) ? String(ed.order_id) : undefined;
+    const isPurchase = eventName.toLowerCase() === "checkout";
+    const ecommerce =
+      isPurchase || ecommerceItems.length > 0 || edValue !== undefined || edOrderId !== undefined
+        ? {
+            items: ecommerceItems,
+            value: edValue,
+            currency: edCurrency,
+            transaction_id: edOrderId,
+            ...(isPurchase ? { isPurchase: true } : {}),
+          }
+        : undefined;
+
+    const eventId =
+      (ed?.event_id != null && String(ed.event_id) ? String(ed.event_id) : "") ||
+      stringValue(q.event_id) ||
+      undefined;
 
     return {
       platform: "pinterest",
@@ -182,6 +219,7 @@ export const PinterestParser: MarketingParser = {
       ecommerce,
       meta: {
         pixelId: tid,
+        ...(eventId ? { eventId } : {}),
         protocol: "Pinterest Tag",
       },
     };

@@ -8,10 +8,12 @@ export const LinkedInParser: MarketingParser = {
   canParse(req: RawRequest): boolean {
     try {
       const url = new URL(req.url);
-      const hostname = url.hostname;
+      const hostname = url.hostname.toLowerCase();
       return (
         hostname === "px.ads.linkedin.com" ||
-        (hostname.endsWith(".linkedin.com") && url.pathname.startsWith("/px"))
+        hostname === "snap.licdn.com" ||
+        ((hostname === "linkedin.com" || hostname.endsWith(".linkedin.com")) &&
+          url.pathname.startsWith("/px"))
       );
     } catch {
       return false;
@@ -20,6 +22,22 @@ export const LinkedInParser: MarketingParser = {
 
   parse(req: RawRequest): DecodedEvent {
     const url = new URL(req.url);
+    if (url.hostname.toLowerCase() === "snap.licdn.com" || url.pathname.endsWith(".js")) {
+      const context: Parameter[] = [];
+      url.searchParams.forEach((value, key) => {
+        context.push(makeParam("linkedin", key, value, "context"));
+      });
+      return {
+        platform: "linkedin",
+        eventName: "SDK Load",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          protocol: "LinkedIn Insight Tag SDK",
+        },
+      };
+    }
     const standard: Parameter[] = [];
     const context: Parameter[] = [];
 

@@ -1,5 +1,11 @@
-import type { DecodedEvent, EcommerceItem, Parameter, RawRequest } from "../../core/types";
-import { isPlainObject, parseQuery, tryJsonParse } from "../../core/url";
+import type {
+  DecodedEvent,
+  EcommerceData,
+  EcommerceItem,
+  Parameter,
+  RawRequest,
+} from "../../core/types";
+import { isPlainObject, parseQuery, toNumber, tryJsonParse } from "../../core/url";
 import { makeParam, type MarketingParser } from "../types";
 
 function safeUrl(url: string): URL | undefined {
@@ -84,8 +90,13 @@ export const MatomoParser: MarketingParser = {
     const eventAction = stringValue(q.e_a);
     const eventName = stringValue(q.e_n);
     const actionName = stringValue(q.action_name);
+    const isEcommerceOrder =
+      stringValue(q.idgoal) === "0" || Boolean(stringValue(q.ec_id));
 
-    let resolvedEventName = eventName || actionName || "event";
+    let resolvedEventName =
+      eventName ||
+      actionName ||
+      (isEcommerceOrder ? "Ecommerce Order" : "event");
     if (eventCategory && eventAction) {
       resolvedEventName = `${eventCategory}:${eventAction}`;
     } else if (eventCategory) {
@@ -121,15 +132,18 @@ export const MatomoParser: MarketingParser = {
       }
     }
 
-    let ecommerce;
-    const ecItems = parseEcommerceItems(q.ec_items);
-    if (ecItems && ecItems.length > 0) {
-      const revenueRaw = stringValue(q.revenue);
-      const ecIdRaw = stringValue(q.ec_id);
+    let ecommerce: EcommerceData | undefined;
+    const ecItems = parseEcommerceItems(q.ec_items) ?? [];
+    const revenueVal = toNumber(stringValue(q.revenue));
+    const ecIdRaw = stringValue(q.ec_id) || undefined;
+    if (ecItems.length > 0 || isEcommerceOrder) {
       ecommerce = {
         items: ecItems,
-        value: revenueRaw ? Number(revenueRaw) : undefined,
-        transaction_id: ecIdRaw || undefined,
+        value: revenueVal,
+        transaction_id: ecIdRaw,
+        shipping: toNumber(stringValue(q.ec_sh)),
+        tax: toNumber(stringValue(q.ec_tx)),
+        ...(isEcommerceOrder ? { isPurchase: true } : {}),
       };
     }
 

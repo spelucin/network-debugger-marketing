@@ -122,7 +122,9 @@
     "*://track.hubspot.com/*",
     "*://forms.hubspot.com/*",
     "*://js.hs-analytics.net/*",
-    "*://js.hsadspixel.net/*"
+    "*://js.hsadspixel.net/*",
+    "*://bzr.openai.com/*",
+    "*://bzrcdn.openai.com/*"
   ],
   "background": {
     "service_worker": "background.js",

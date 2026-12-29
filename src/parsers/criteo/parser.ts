@@ -1,5 +1,13 @@
-import type { DecodedEvent, Parameter, ParamCategory, ParameterType, RawRequest } from "../../core/types";
-import { isPlainObject, safeDecode, tryJsonParse } from "../../core/url";
+import type {
+  DecodedEvent,
+  EcommerceData,
+  EcommerceItem,
+  Parameter,
+  ParamCategory,
+  ParameterType,
+  RawRequest,
+} from "../../core/types";
+import { isPlainObject, safeDecode, toNumber, tryJsonParse } from "../../core/url";
 import { makeParam, type MarketingParser } from "../types";
 
 function parseSiteType(val: string | undefined): string | undefined {
@@ -54,6 +62,25 @@ export const CriteoParser: MarketingParser = {
 
   parse(req: RawRequest): DecodedEvent {
     const url = new URL(req.url);
+    if (
+      url.hostname.toLowerCase() === "static.criteo.net" ||
+      url.pathname.endsWith(".js")
+    ) {
+      const context: Parameter[] = [];
+      url.searchParams.forEach((v, k) => {
+        context.push(makeParam("criteo", k, v, "context"));
+      });
+      return {
+        platform: "criteo",
+        eventName: "SDK Load",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: context,
+        meta: {
+          protocol: "Criteo OneTag SDK",
+        },
+      };
+    }
     const urlParams: Record<string, string> = {};
     url.searchParams.forEach((v, k) => { urlParams[k] = v; });
     const postParams = parsePostBody(req.body, req.bodyText);
@@ -96,12 +123,58 @@ export const CriteoParser: MarketingParser = {
     add("ci", all.ci, "context");
     add("glb", all.glb, "context");
 
+    const eventName = all.e || "unknown";
+    const isPurchase =
+      /^(tracktransaction|vc|purchase)$/i.test(eventName) ||
+      Boolean(all.transactionid);
+
+    let items: EcommerceItem[] = [];
+    if (all.item) {
+      const parsed = tryJsonParse(all.item);
+      const list = Array.isArray(parsed)
+        ? parsed
+        : isPlainObject(parsed)
+          ? [parsed]
+          : [];
+      items = list.filter(isPlainObject).map((entry) => ({
+        item_id: entry.id != null ? String(entry.id) : undefined,
+        price: toNumber(entry.price),
+        quantity: toNumber(entry.quantity),
+      }));
+    }
+    if (items.length === 0 && all.productid) {
+      const parsed = tryJsonParse(all.productid);
+      const list = Array.isArray(parsed)
+        ? parsed
+        : all.productid.split(",").map((s) => s.trim()).filter(Boolean);
+      items = list.map((id) => ({ item_id: String(id) }));
+    }
+
+    const computedTotal = items.reduce(
+      (sum, it) =>
+        it.price !== undefined ? sum + it.price * (it.quantity ?? 1) : sum,
+      0
+    );
+    const hasPricedItem = items.some((it) => it.price !== undefined);
+    const ecommerce: EcommerceData | undefined =
+      isPurchase || items.length > 0 || Boolean(all.transactionid)
+        ? {
+            items,
+            value: hasPricedItem
+              ? Math.round(computedTotal * 100) / 100
+              : undefined,
+            transaction_id: all.transactionid || undefined,
+            ...(isPurchase ? { isPurchase: true } : {}),
+          }
+        : undefined;
+
     return {
       platform: "criteo",
-      eventName: all.e || "unknown",
+      eventName,
       standardParameters: standard,
       customParameters: custom,
       contextParameters: context,
+      ecommerce,
       meta: {
         conversionId: all.transactionid || undefined,
         protocol: "Criteo OneTag",

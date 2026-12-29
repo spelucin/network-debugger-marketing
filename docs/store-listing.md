@@ -21,7 +21,7 @@ and details if the extension changes after a release.
   - Recording scopes — transient capture-only by default; opt-in to record the current tab or every tab, with a retention limit
   - Export — copy decoded parameters or download captured sessions as JSON or CSV
 
-  Supported platforms: GA4 (including Google Tag Gateway), Google Ads, Google Tag Manager, Meta, TikTok, Microsoft Clarity, Amplitude, Mixpanel, Matomo, LinkedIn, Reddit, Pinterest, Bing, Twitter/X, Snapchat, Adobe (AppMeasurement & Web SDK), Segment, Tealium, Heap, Criteo, HubSpot, Hotjar, and Universal Analytics.
+  Supported platforms: GA4 (including Google Tag Gateway), Google Ads, Google Tag Manager, OpenAI Ads (ChatGPT Ads), Meta, TikTok, Microsoft Clarity, Amplitude, Mixpanel, Matomo, LinkedIn, Reddit, Pinterest, Bing, Twitter/X, Snapchat, Adobe (AppMeasurement & Web SDK), Segment, Tealium, Heap, Criteo, HubSpot, Hotjar, and Universal Analytics.
 
   Matching request details are decoded locally and kept in temporary browser-session storage. Network Decoder does not send captured data to the developer or third parties. No backend, accounts, or telemetry.
 

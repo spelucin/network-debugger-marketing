@@ -45,6 +45,7 @@ export const WATCH_URLS: ReadonlyArray<string> = [
   "*://analytics.tiktok.com/*",
   "*://*.tiktok.com/i18n/pixel/*",
   "*://events.tiktok.com/*",
+  "*://business-api.tiktok.com/*",
   "*://analytics-sg.tiktok.com/*",
   "*://an.tiktok.com/*",
   "*://analytics-ipv6.tiktokw.us/*",
@@ -164,6 +165,10 @@ export const WATCH_URLS: ReadonlyArray<string> = [
   "*://forms.hubspot.com/*",
   "*://js.hs-analytics.net/*",
   "*://js.hsadspixel.net/*",
+
+  // ── OpenAI Ads (ChatGPT Ads) ───────────────────────────────────────────────
+  "*://bzr.openai.com/*",
+  "*://bzrcdn.openai.com/*",
 ];
 
 /** Unique, human-readable host list derived from WATCH_URLS — for display
