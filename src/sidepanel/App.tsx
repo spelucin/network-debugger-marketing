@@ -23,12 +23,11 @@ export function App() {
     settings,
     stats,
     captureEnabled,
-    recordThisTab,
-    recordAllTabs,
+    preserveLog,
     activeTabId,
     ready,
     setCapturing,
-    setRecordScope,
+    setPreserveLog,
     updateSettings,
     clear,
     clearTab,
@@ -66,17 +65,16 @@ export function App() {
     };
   }, [activeTabId]);
 
-  // The panel reflects the current tab unless recording across all tabs. The
-  // global list is never mutated, so recording keeps every tab's history.
+  // Each tab maintains its own independent network log, matching Chrome DevTools Network.
   const visibleRequests = useMemo(
-    () => (recordAllTabs ? requests : filterByTab(requests, activeTabId)),
-    [requests, recordAllTabs, activeTabId]
+    () => filterByTab(requests, activeTabId),
+    [requests, activeTabId]
   );
 
-  // Mid-navigation with nothing captured yet: capture-only mode just wiped
-  // the view, so show the loading state rather than "no requests yet".
+  // Mid-navigation with nothing captured yet: when Preserve log is off and the
+  // tab just cleared for reload, show the loading state instead of onboarding.
   const showNavigating =
-    captureEnabled && navigating && visibleRequests.length === 0;
+    captureEnabled && !preserveLog && navigating && visibleRequests.length === 0;
 
   // Theme: manual override or follow the system.
   useEffect(() => {
@@ -122,12 +120,40 @@ export function App() {
     [requests, selectedId]
   );
 
-  // Global keyboard shortcuts: Escape closes overlays/detail; `/` focuses search.
+  const handleClear = useCallback(() => {
+    setSelectedId(null);
+    listScrollTopRef.current = 0;
+    if (activeTabId !== undefined) {
+      clearTab(activeTabId);
+    } else {
+      clear();
+    }
+  }, [activeTabId, clear, clearTab]);
+
+  // Global keyboard shortcuts matching Chrome DevTools Network:
+  // Ctrl/Cmd+E toggles recording, Ctrl+L / Cmd+K clears current tab log,
+  // Escape closes overlays/detail, `/` focuses filter input.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       const isInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        setCapturing(!captureEnabled);
+        return;
+      }
+
+      if (
+        !isInput &&
+        ((e.ctrlKey && e.key.toLowerCase() === "l") ||
+          (e.metaKey && e.key.toLowerCase() === "k"))
+      ) {
+        e.preventDefault();
+        handleClear();
+        return;
+      }
 
       if (e.key === "Escape") {
         if (showAbout) {
@@ -153,25 +179,15 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [showAbout, showSettings, selectedId]);
+  }, [showAbout, showSettings, selectedId, captureEnabled, setCapturing, handleClear]);
 
-  // Close the detail view if the selected request is no longer on screen
-  // (e.g. the user switched to another tab).
+  // Close the detail view if the user switched to another tab.
   useEffect(() => {
     if (selectedId && selected && selected.tabId !== undefined && activeTabId !== undefined) {
-      if (selected.tabId !== activeTabId && !recordAllTabs) setSelectedId(null);
+      if (selected.tabId !== activeTabId) setSelectedId(null);
     }
-  }, [selectedId, selected, activeTabId, recordAllTabs]);
+  }, [selectedId, selected, activeTabId]);
 
-  const handleClear = useCallback(() => {
-    setSelectedId(null);
-    setFilters(DEFAULT_FILTERS);
-    listScrollTopRef.current = 0;
-    clear();
-  }, [clear]);
-
-  // Reload the active tab after dropping its captured requests, so recording
-  // is genuinely "since page load".
   const reloadActiveTab = useCallback(() => {
     if (activeTabId !== undefined) {
       void chrome.tabs?.reload(activeTabId).catch(() => undefined);
@@ -179,12 +195,12 @@ export function App() {
   }, [activeTabId]);
 
   const handleRefreshTab = useCallback(() => {
-    if (activeTabId !== undefined) {
+    if (activeTabId !== undefined && !preserveLog) {
       setSelectedId(null);
       clearTab(activeTabId);
     }
     reloadActiveTab();
-  }, [activeTabId, clearTab, reloadActiveTab]);
+  }, [activeTabId, preserveLog, clearTab, reloadActiveTab]);
 
   // First paint while the worker hydrates: a skeleton shaped like the list,
   // so the panel never flashes an empty state that isn't real.
@@ -216,9 +232,9 @@ export function App() {
         requests={visibleRequests}
         filteredCount={hasActiveFilters(filters) ? filtered.length : undefined}
         captureEnabled={captureEnabled}
-        recordThisTab={recordThisTab}
-        recordAllTabs={recordAllTabs}
-        onSetRecordScope={setRecordScope}
+        preserveLog={preserveLog}
+        onToggleCapture={() => setCapturing(!captureEnabled)}
+        onTogglePreserveLog={setPreserveLog}
         onClear={handleClear}
         onOpenSettings={() => setShowSettings(true)}
         onOpenAbout={() => setShowAbout(true)}
@@ -231,11 +247,7 @@ export function App() {
           <FilterBar
             filters={filters}
             requests={visibleRequests}
-            captureEnabled={captureEnabled}
-            recordThisTab={recordThisTab}
-            recordAllTabs={recordAllTabs}
             searchInputRef={searchInputRef}
-            onToggleCapture={() => setCapturing(!captureEnabled)}
             onFiltersChange={setFilters}
             view={settings.listView}
             onViewChange={(view: ListView) => updateSettings({ listView: view })}
@@ -245,7 +257,7 @@ export function App() {
           ) : visibleRequests.length === 0 ? (
             <EmptyState
               captureEnabled={captureEnabled}
-              recording={recordThisTab || recordAllTabs}
+              preserveLog={preserveLog}
               detectedPlatforms={stats.platforms}
               onStart={() => setCapturing(true)}
               onReload={handleRefreshTab}
@@ -267,7 +279,11 @@ export function App() {
                   listScrollTopRef.current = top;
                 }}
               />
-              <StatsFooter perf={stats.perf} gateway={stats.gateway} />
+              <StatsFooter
+                perf={stats.perf}
+                gateway={stats.gateway}
+                serverSide={stats.serverSide}
+              />
             </>
           )}
         </>

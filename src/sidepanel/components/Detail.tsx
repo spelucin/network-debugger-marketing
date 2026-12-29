@@ -1,6 +1,19 @@
 import { useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, FileSearch, Waypoints } from "lucide-react";
-import type { MarketingRequest } from "../../core/types";
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  FileSearch,
+  Link2,
+  Server,
+  Waypoints,
+} from "lucide-react";
+import type {
+  GatewayInfo,
+  MarketingRequest,
+  Platform,
+  ServerSideInfo,
+} from "../../core/types";
 import { PLATFORM_INFO } from "../../core/types";
 import { bareName } from "../../definitions";
 import { compactUrl, formatTime } from "../../core/url";
@@ -10,6 +23,18 @@ import { EcommerceSection } from "./EcommerceSection";
 import { RawSection } from "./RawSection";
 import { CopyButton } from "./CopyButton";
 import { Segmented } from "./Segmented";
+import {
+  filterRedundantEcommerceParams,
+  hasEcommerceContent,
+  isPurchaseRequest,
+} from "../lib/ecommerce";
+import {
+  formatServerSideEndpoint,
+  formatServerSideTitle,
+  getDeduplicationEventId,
+  getGatewayInfo,
+  getServerSideInfo,
+} from "../lib/signals";
 
 interface Props {
   request: MarketingRequest;
@@ -28,7 +53,10 @@ export function Detail({
 }: Props) {
   const [mode, setMode] = useState<"decoded" | "raw">("decoded");
   const decoded = request.decoded;
-  const gateway = decoded?.gateway ?? request.gateway;
+  const gateway = getGatewayInfo(request);
+  const serverSide = getServerSideInfo(request);
+  const isPurchase = isPurchaseRequest(request);
+  const dedupEventId = getDeduplicationEventId(request);
   const info = PLATFORM_INFO[request.platform];
 
   const copyParams = () => {
@@ -64,7 +92,25 @@ export function Detail({
         </span>
         <div className="detail-heading">
           <div className="detail-title">
-            {decoded?.eventName ?? "Unknown request"}
+            <span className="detail-title-text">
+              {decoded?.eventName ?? "Unknown request"}
+            </span>
+            {isPurchase && (
+              <span className="signal-chip purchase">Purchase</span>
+            )}
+            {serverSide && (
+              <span
+                className="signal-chip server"
+                title={formatServerSideTitle(serverSide)}
+              >
+                {serverSide.badge}
+              </span>
+            )}
+            {gateway && (
+              <span className="signal-chip gtg" title="Google Tag Gateway">
+                GTG
+              </span>
+            )}
           </div>
           <div className="detail-sub">
             {info.label}
@@ -111,41 +157,186 @@ export function Detail({
           onChange={setMode}
         />
         {decoded && (
-          <CopyButton getText={copyParams} label="Copy decoded parameters" className="toolbar-copy" />
+          <CopyButton
+            getText={copyParams}
+            label="Copy decoded parameters"
+            className="toolbar-copy"
+          />
         )}
       </div>
 
       <div className="detail-body">
-        {gateway && (
-          <div className="gateway-card">
-            <Waypoints size={14} className="gateway-icon" />
-            <div className="entity-text">
-              <div className="entity-label">Google Tag Gateway</div>
-              <div className="gateway-endpoint value-mono">
-                {gateway.host}
-                {gateway.pathPrefix}
-              </div>
-            </div>
-          </div>
-        )}
         {mode === "raw" || !decoded ? (
-          <RawSection request={request} />
+          <>
+            {(serverSide || gateway) && (
+              <div className="detail-raw-routing">
+                <DetailMetaCard
+                  platform={request.platform}
+                  serverSide={serverSide}
+                  gateway={gateway}
+                />
+              </div>
+            )}
+            <RawSection request={request} />
+          </>
         ) : (
-          <DetailDecoded request={request} />
+          <DetailDecoded
+            request={request}
+            isPurchase={isPurchase}
+            serverSide={serverSide}
+            gateway={gateway}
+            dedupEventId={dedupEventId}
+          />
         )}
       </div>
     </div>
   );
 }
 
-function DetailDecoded({ request }: { request: MarketingRequest }) {
+function DetailMetaCard({
+  platform,
+  entityLabel,
+  entityId,
+  serverSide,
+  gateway,
+  dedupEventId,
+}: {
+  platform: Platform;
+  entityLabel?: string;
+  entityId?: string;
+  serverSide?: ServerSideInfo;
+  gateway?: GatewayInfo;
+  dedupEventId?: string;
+}) {
+  if (!entityId && !serverSide && !gateway && !dedupEventId) return null;
+
+  return (
+    <div className="detail-meta-card">
+      {entityId && entityLabel && (
+        <div className="meta-card-row">
+          <span
+            className="entity-dot"
+            style={{ background: platformDotColor(platform) }}
+          />
+          <div className="meta-card-body">
+            <div className="meta-card-label">{entityLabel}</div>
+            <div className="meta-card-val-row">
+              <span className="entity-id value-mono">{entityId}</span>
+              <CopyButton
+                getText={() => entityId}
+                label={`Copy ${entityLabel}`}
+                className="meta-card-copy"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {serverSide && (
+        <div className="meta-card-row">
+          <Server size={14} className="meta-row-icon server" />
+          <div className="meta-card-body">
+            <div className="meta-card-label-row">
+              <span className="meta-card-label">
+                {formatServerSideTitle(serverSide)}
+              </span>
+              <span className="signal-chip server">{serverSide.badge}</span>
+            </div>
+            <div className="meta-row-endpoint value-mono">
+              {formatServerSideEndpoint(serverSide)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {gateway && (
+        <div className="meta-card-row">
+          <Waypoints size={14} className="meta-row-icon gtg" />
+          <div className="meta-card-body">
+            <div className="meta-card-label-row">
+              <span className="meta-card-label">Google Tag Gateway</span>
+              <span className="signal-chip gtg">GTG</span>
+            </div>
+            <div className="meta-row-endpoint value-mono">
+              {gateway.host}
+              {gateway.pathPrefix}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {dedupEventId && (
+        <div className="meta-card-row">
+          <Link2 size={14} className="meta-row-icon dedup" />
+          <div className="meta-card-body">
+            <div className="meta-card-label-row">
+              <span className="meta-card-label">CAPI Dedup Event ID</span>
+              <span className="meta-card-hint">
+                Pairs browser hit with server CAPI
+              </span>
+            </div>
+            <div className="meta-card-val-row">
+              <span className="meta-row-endpoint value-mono">
+                {dedupEventId}
+              </span>
+              <CopyButton
+                getText={() => dedupEventId}
+                label="Copy CAPI deduplication event ID"
+                className="meta-card-copy"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DetailDecoded({
+  request,
+  isPurchase,
+  serverSide,
+  gateway,
+  dedupEventId,
+}: {
+  request: MarketingRequest;
+  isPurchase: boolean;
+  serverSide?: ServerSideInfo;
+  gateway?: GatewayInfo;
+  dedupEventId?: string;
+}) {
   const decoded = request.decoded!;
   const { meta } = decoded;
   const entityId =
     (typeof meta.measurementId === "string" && meta.measurementId) ||
     (typeof meta.conversionId === "string" && meta.conversionId) ||
     (typeof meta.pixelId === "string" && meta.pixelId) ||
-    (typeof meta.projectId === "string" && meta.projectId);
+    (typeof meta.projectId === "string" && meta.projectId) ||
+    undefined;
+  const entityLabel =
+    typeof meta.measurementId === "string" && meta.measurementId
+      ? "Measurement ID"
+      : typeof meta.conversionId === "string" && meta.conversionId
+        ? "Conversion ID"
+        : typeof meta.projectId === "string" && meta.projectId
+          ? "Project ID"
+          : "Pixel ID";
+
+  const showEcommerce = hasEcommerceContent(decoded.ecommerce);
+  const standardParams = showEcommerce
+    ? filterRedundantEcommerceParams(
+        decoded.standardParameters,
+        decoded.ecommerce,
+        request.platform
+      )
+    : decoded.standardParameters;
+  const customParams = showEcommerce
+    ? filterRedundantEcommerceParams(
+        decoded.customParameters,
+        decoded.ecommerce,
+        request.platform
+      )
+    : decoded.customParameters;
 
   return (
     <div className="decoded-view">
@@ -163,28 +354,21 @@ function DetailDecoded({ request }: { request: MarketingRequest }) {
         </div>
       )}
 
-      {entityId && (
-        <div className="entity-card">
-          <span className="entity-dot" style={{ background: platformDotColor(request.platform) }} />
-          <div className="entity-text">
-            <div className="entity-label">
-              {typeof meta.measurementId === "string"
-                ? "Measurement ID"
-                : typeof meta.conversionId === "string"
-                  ? "Conversion ID"
-                  : typeof meta.projectId === "string"
-                    ? "Project ID"
-                    : "Pixel ID"}
-            </div>
-            <div className="entity-id value-mono">{entityId}</div>
-          </div>
-        </div>
-      )}
+      <DetailMetaCard
+        platform={request.platform}
+        entityLabel={entityLabel}
+        entityId={entityId}
+        serverSide={serverSide}
+        gateway={gateway}
+        dedupEventId={dedupEventId}
+      />
 
-      <ParamSection title="Parameters" params={decoded.standardParameters} />
-      {decoded.ecommerce && <EcommerceSection data={decoded.ecommerce} />}
+      {showEcommerce && decoded.ecommerce && (
+        <EcommerceSection data={decoded.ecommerce} isPurchase={isPurchase} />
+      )}
+      <ParamSection title="Parameters" params={standardParams} />
       <ParamSection title="Context" params={decoded.contextParameters} />
-      <ParamSection title="Custom parameters" params={decoded.customParameters} />
+      <ParamSection title="Custom parameters" params={customParams} />
     </div>
   );
 }

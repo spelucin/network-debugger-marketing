@@ -1,23 +1,43 @@
 import type { MarketingRequest, Platform } from "../../core/types";
 import { PLATFORM_INFO } from "../../core/types";
 import { bareName } from "../../definitions";
+import { isPurchaseRequest } from "./ecommerce";
+import {
+  getGatewayInfo,
+  getServerSideInfo,
+  isEcommerceRequest,
+  isGatewayRequest,
+  isServerSideRequest,
+  type SignalFilter,
+} from "./signals";
 
 export type PlatformFilter = "all" | Platform;
+export type { SignalFilter };
+
+export const PURCHASE_EVENT_FILTER = "__purchases__";
 
 export function hasActiveFilters(filters: FilterState): boolean {
-  return filters.platform !== "all" || filters.event !== "" || filters.query !== "";
+  const signal = filters.signal ?? "all";
+  return (
+    filters.platform !== "all" ||
+    filters.event !== "" ||
+    filters.query !== "" ||
+    signal !== "all"
+  );
 }
 
 export interface FilterState {
   platform: PlatformFilter;
   event: string;
   query: string;
+  signal?: SignalFilter;
 }
 
 export const DEFAULT_FILTERS: FilterState = {
   platform: "all",
   event: "",
   query: "",
+  signal: "all",
 };
 
 /**
@@ -64,11 +84,38 @@ function searchableText(request: MarketingRequest): string {
       parts.push(p.key, p.label);
       if (p.value !== undefined && p.value !== null) parts.push(String(p.value));
     }
-    if (decoded.ecommerce?.items) {
+    if (decoded.ecommerce) {
+      if (decoded.ecommerce.transaction_id) {
+        parts.push(decoded.ecommerce.transaction_id);
+      }
       for (const item of decoded.ecommerce.items) {
-        parts.push(String(item.item_id ?? ""), String(item.item_name ?? ""));
+        parts.push(
+          String(item.item_id ?? ""),
+          String(item.item_name ?? ""),
+          String(item.brand ?? ""),
+          String(item.category ?? ""),
+          String(item.item_variant ?? "")
+        );
       }
     }
+    if (typeof decoded.meta.eventId === "string" && decoded.meta.eventId) {
+      parts.push(decoded.meta.eventId);
+    }
+  }
+  const ss = getServerSideInfo(request);
+  if (ss) {
+    parts.push(
+      "server-side",
+      ss.badge,
+      ss.label,
+      ss.host,
+      ss.endpoint ?? "",
+      ss.provider ?? ""
+    );
+  }
+  const gtg = getGatewayInfo(request);
+  if (gtg) {
+    parts.push("gtg", "google tag gateway", gtg.host, gtg.pathPrefix);
   }
   for (const [k, v] of Object.entries(request.queryParams)) {
     parts.push(k, Array.isArray(v) ? v.join(" ") : v);
@@ -85,9 +132,18 @@ export function filterRequests(
   requests: MarketingRequest[],
   filters: FilterState
 ): MarketingRequest[] {
+  const signal = filters.signal ?? "all";
   return requests.filter((r) => {
     if (filters.platform !== "all" && r.platform !== filters.platform) return false;
-    if (filters.event && r.eventName !== filters.event) return false;
+    if (signal === "purchase" && !isPurchaseRequest(r)) return false;
+    if (signal === "ecommerce" && !isEcommerceRequest(r)) return false;
+    if (signal === "server_side" && !isServerSideRequest(r)) return false;
+    if (signal === "gtg" && !isGatewayRequest(r)) return false;
+    if (filters.event === PURCHASE_EVENT_FILTER) {
+      if (!isPurchaseRequest(r)) return false;
+    } else if (filters.event && r.eventName !== filters.event) {
+      return false;
+    }
     if (filters.query && !matchesQuery(r, filters.query)) return false;
     return true;
   });

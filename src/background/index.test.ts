@@ -35,8 +35,9 @@ const setBadgeBackgroundColor = vi.fn(async () => undefined);
     },
   },
   tabs: {
-    onActivated: { addListener: () => undefined },
+    onActivated: { addListener: (fn: Listener) => (listeners.tabActivated = fn) },
     onUpdated: { addListener: (fn: Listener) => (listeners.tabUpdated = fn) },
+    onRemoved: { addListener: (fn: Listener) => (listeners.tabRemoved = fn) },
     query: async () => [{ id: 7, active: true }],
   },
   windows: {
@@ -185,6 +186,7 @@ describe("toolbar badge", () => {
     await vi.advanceTimersByTimeAsync(400);
     // Every scheduleBadge call coalesced; the final, largest count won.
     expect(setBadgeText).toHaveBeenCalledWith({ text: "3" });
+    expect(setBadgeBackgroundColor).toHaveBeenCalledWith({ color: "#2e6bc6" });
   });
 
   it("clears the badge when the list is emptied", async () => {
@@ -604,5 +606,91 @@ describe("resource capture (page-load traffic)", () => {
     });
     const gtm = stats.stats?.platforms.find((p) => p.platform === "gtm");
     expect(gtm?.scriptIds).toContain("GTM-GTG123");
+  });
+
+  it("decodes Amplitude CDN SDK loads instead of marking them unknown", async () => {
+    await import("./index");
+    flushStorage();
+    await getSnapshot();
+
+    listeners["beforeRequest"]!({
+      requestId: "amp-sdk-1",
+      tabId: 7,
+      method: "GET",
+      type: "script",
+      url: "https://cdn.amplitude.com/libs/amplitude-4.5.2-min.gz.js",
+    });
+
+    const snapshot = await getSnapshot();
+    const amp = snapshot.snapshot?.requests.find((r) => r.platform === "amplitude");
+    expect(amp).toBeDefined();
+    expect(amp?.unknown).toBe(false);
+    expect(amp?.eventName).toBe("SDK Load");
+  });
+});
+
+describe("DevTools Network per-tab isolation & Preserve log", () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  it("keeps independent logs per tab across tab switches and respects Preserve log on reload", async () => {
+    await import("./index");
+    flushStorage();
+    await getSnapshot();
+
+    // Capture a request on Tab 7 and another on Tab 8
+    listeners["beforeRequest"]!({
+      requestId: "t7-1",
+      tabId: 7,
+      method: "GET",
+      type: "xmlhttprequest",
+      url: "https://www.google-analytics.com/g/collect?v=2&tid=G-TAB007&en=page_view",
+    });
+    listeners["beforeRequest"]!({
+      requestId: "t8-1",
+      tabId: 8,
+      method: "GET",
+      type: "script",
+      url: "https://cdn.amplitude.com/libs/amplitude-4.5.2-min.gz.js",
+    });
+
+    // Switching from Tab 7 -> Tab 8 -> Tab 7 never clears either tab's log
+    listeners["tabActivated"]!({ tabId: 8, windowId: 1 });
+    listeners["tabActivated"]!({ tabId: 7, windowId: 1 });
+
+    let snap = await getSnapshot();
+    expect(snap.snapshot?.requests).toHaveLength(2);
+
+    // Reloading Tab 7 with Preserve log OFF clears ONLY Tab 7, leaving Tab 8 intact
+    listeners["tabUpdated"]!(7, { status: "loading" });
+    snap = await getSnapshot();
+    expect(snap.snapshot?.requests).toHaveLength(1);
+    expect(snap.snapshot?.requests[0]?.tabId).toBe(8);
+
+    // Turn Preserve log ON: reloading Tab 8 keeps Tab 8's existing log
+    await new Promise((resolve) => {
+      listeners["message"]!(
+        { type: "set-preserve-log", preserveLog: true },
+        {},
+        resolve
+      );
+    });
+    listeners["tabUpdated"]!(8, { status: "loading" });
+    listeners["beforeRequest"]!({
+      requestId: "t8-2",
+      tabId: 8,
+      method: "GET",
+      type: "xmlhttprequest",
+      url: "https://www.google-analytics.com/g/collect?v=2&tid=G-TAB008&en=scroll",
+    });
+
+    snap = await getSnapshot();
+    expect(snap.snapshot?.requests.filter((r) => r.tabId === 8)).toHaveLength(2);
+
+    // Closing Tab 8 removes only Tab 8's log
+    listeners["tabRemoved"]!(8);
+    snap = await getSnapshot();
+    expect(snap.snapshot?.requests.filter((r) => r.tabId === 8)).toHaveLength(0);
   });
 });

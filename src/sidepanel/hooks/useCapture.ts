@@ -26,20 +26,50 @@ export function useCapture() {
 
   // Detection chips / throughput counters live only in worker memory, so they
   // ride their own lightweight request instead of the persisted snapshot.
-  const refreshStats = useCallback(() => {
-    void send<{ type: "get-capture-stats" }>({ type: "get-capture-stats" }).then(
-      (res) => {
-        if (!alive.current) return;
-        const r = res as { ok: true; stats: CaptureStats } | undefined;
-        if (r?.ok) setStats(r.stats);
-      }
-    );
+  const refreshStats = useCallback((tabId?: number) => {
+    void send<{ type: "get-capture-stats"; tabId?: number }>({
+      type: "get-capture-stats",
+      ...(tabId !== undefined ? { tabId } : {}),
+    }).then((res) => {
+      if (!alive.current) return;
+      const r = res as { ok: true; stats: CaptureStats } | undefined;
+      if (r?.ok) setStats(r.stats);
+    });
   }, []);
 
   useEffect(() => {
     alive.current = true;
-    void send<{ type: "get-snapshot" }>({ type: "get-snapshot" })
-      .then((res) => {
+    const pinnedTabId = (() => {
+      if (typeof window === "undefined") return undefined;
+      const raw = new URLSearchParams(window.location.search).get("tabId");
+      const parsed = raw !== null ? Number(raw) : NaN;
+      return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
+    })();
+    let currentTabId: number | undefined = pinnedTabId;
+    let windowId: number | undefined;
+
+    // Resolve the active tab of THIS side panel's window first (like DevTools
+    // attached to its browser window), falling back to the worker's snapshot.
+    const resolveLocalActiveTab = async (): Promise<number | undefined> => {
+      if (pinnedTabId !== undefined) return pinnedTabId;
+      try {
+        const tabs = await chrome.tabs?.query({ active: true, currentWindow: true });
+        const tab = tabs?.[0];
+        if (tab?.id !== undefined) {
+          windowId = tab.windowId;
+          return tab.id;
+        }
+      } catch {
+        // Ignore when chrome.tabs is unavailable.
+      }
+      return undefined;
+    };
+
+    void Promise.all([
+      resolveLocalActiveTab(),
+      send<{ type: "get-snapshot" }>({ type: "get-snapshot" }),
+    ])
+      .then(([localTabId, res]) => {
         if (!alive.current) return;
         const snapshot = res as
           | { ok: true; snapshot: CaptureSnapshot; activeTabId?: number }
@@ -47,13 +77,32 @@ export function useCapture() {
         if (snapshot?.ok) {
           setRequests(snapshot.snapshot.requests);
           setSettings(snapshot.snapshot.settings);
-          setActiveTabId(snapshot.activeTabId ?? snapshot.snapshot.activeTabId);
+          currentTabId =
+            localTabId ?? snapshot.activeTabId ?? snapshot.snapshot.activeTabId;
+          setActiveTabId(currentTabId);
+        } else if (localTabId !== undefined) {
+          currentTabId = localTabId;
+          setActiveTabId(localTabId);
         }
       })
       .finally(() => {
-        refreshStats();
+        refreshStats(currentTabId);
         if (alive.current) setReady(true);
       });
+
+    const onActivated = (info: chrome.tabs.TabActiveInfo) => {
+      if (pinnedTabId !== undefined) return;
+      if (windowId !== undefined && info.windowId !== windowId) return;
+      currentTabId = info.tabId;
+      setActiveTabId(info.tabId);
+      refreshStats(info.tabId);
+    };
+
+    try {
+      chrome.tabs?.onActivated?.addListener(onActivated);
+    } catch {
+      // Ignore in non-extension contexts.
+    }
 
     const onChange = (
       changes: Record<string, chrome.storage.StorageChange>,
@@ -63,23 +112,30 @@ export function useCapture() {
       const req = changes[STORAGE_KEYS.requests];
       if (req && Array.isArray(req.newValue)) {
         setRequests(req.newValue as MarketingRequest[]);
-        refreshStats();
+        refreshStats(currentTabId);
       }
       const st = changes[STORAGE_KEYS.settings];
       if (st) {
         setSettings({ ...DEFAULT_SETTINGS, ...(st.newValue as Partial<CaptureSettings>) });
-        refreshStats();
+        refreshStats(currentTabId);
       }
       const tab = changes[STORAGE_KEYS.activeTab];
-      if (tab) {
-        setActiveTabId(typeof tab.newValue === "number" ? tab.newValue : undefined);
-        refreshStats();
+      if (tab && pinnedTabId === undefined && windowId === undefined) {
+        const nextTab = typeof tab.newValue === "number" ? tab.newValue : undefined;
+        currentTabId = nextTab;
+        setActiveTabId(nextTab);
+        refreshStats(nextTab);
       }
     };
     chrome.storage.onChanged.addListener(onChange);
     return () => {
       alive.current = false;
       chrome.storage.onChanged.removeListener(onChange);
+      try {
+        chrome.tabs?.onActivated?.removeListener(onActivated);
+      } catch {
+        // Ignore.
+      }
     };
   }, [refreshStats]);
 
@@ -90,11 +146,10 @@ export function useCapture() {
     });
   }, []);
 
-  const setRecordScope = useCallback((thisTab: boolean, allTabs: boolean) => {
-    void send<{ type: "set-record-scope"; thisTab: boolean; allTabs: boolean }>({
-      type: "set-record-scope",
-      thisTab,
-      allTabs,
+  const setPreserveLog = useCallback((preserveLog: boolean) => {
+    void send<{ type: "set-preserve-log"; preserveLog: boolean }>({
+      type: "set-preserve-log",
+      preserveLog,
     });
   }, []);
 
@@ -118,12 +173,11 @@ export function useCapture() {
     settings,
     stats,
     captureEnabled: settings.captureEnabled,
-    recordThisTab: settings.recordThisTab,
-    recordAllTabs: settings.recordAllTabs,
+    preserveLog: settings.preserveLog,
     activeTabId,
     ready,
     setCapturing,
-    setRecordScope,
+    setPreserveLog,
     updateSettings,
     clear,
     clearTab,

@@ -4,7 +4,14 @@ import type { MarketingRequest } from "../../core/types";
 import {
   collectEvents,
   type FilterState,
+  type SignalFilter,
 } from "../lib/filters";
+import { isPurchaseRequest } from "../lib/ecommerce";
+import {
+  isEcommerceRequest,
+  isGatewayRequest,
+  isServerSideRequest,
+} from "../lib/signals";
 import type { ListView } from "./RequestList";
 import { Segmented } from "./Segmented";
 import { PlatformDropdown } from "./PlatformDropdown";
@@ -12,11 +19,7 @@ import { PlatformDropdown } from "./PlatformDropdown";
 interface Props {
   filters: FilterState;
   requests: MarketingRequest[];
-  captureEnabled: boolean;
-  recordThisTab: boolean;
-  recordAllTabs: boolean;
   searchInputRef?: RefObject<HTMLInputElement>;
-  onToggleCapture: () => void;
   onFiltersChange: (filters: FilterState) => void;
   view: ListView;
   onViewChange: (view: ListView) => void;
@@ -25,46 +28,50 @@ interface Props {
 export function FilterBar({
   filters,
   requests,
-  captureEnabled,
-  recordThisTab,
-  recordAllTabs,
   searchInputRef,
-  onToggleCapture,
   onFiltersChange,
   view,
   onViewChange,
 }: Props) {
   const events = collectEvents(requests);
-  const captureHint = !captureEnabled
-    ? "Paused — requests are not stored."
-    : recordAllTabs
-      ? "Recording across all tabs."
-      : recordThisTab
-        ? "Recording this tab across reloads."
-        : "Live — resets on navigation.";
+  const activeSignal: SignalFilter = filters.signal ?? "all";
+  const signalPills: Array<{
+    id: Exclude<SignalFilter, "all">;
+    label: string;
+    tone: "purchase" | "ecom" | "server" | "gtg";
+    count: number;
+  }> = [
+    {
+      id: "purchase",
+      label: "Purchases",
+      tone: "purchase",
+      count: requests.filter(isPurchaseRequest).length,
+    },
+    {
+      id: "ecommerce",
+      label: "Ecommerce",
+      tone: "ecom",
+      count: requests.filter(isEcommerceRequest).length,
+    },
+    {
+      id: "server_side",
+      label: "Server-side",
+      tone: "server",
+      count: requests.filter(isServerSideRequest).length,
+    },
+    {
+      id: "gtg",
+      label: "GTG",
+      tone: "gtg",
+      count: requests.filter(isGatewayRequest).length,
+    },
+  ];
+  const visibleSignalPills = signalPills.filter(
+    (pill) => pill.count > 0 || activeSignal === pill.id
+  );
 
   return (
     <div className="filter-bar">
-      <div className="capture-row">
-        <button
-          type="button"
-          className={`capture-toggle ${captureEnabled ? "on" : "off"}`}
-          onClick={onToggleCapture}
-          aria-pressed={captureEnabled}
-          title={
-            captureEnabled
-              ? "Capture is on. Matching requests are intercepted and decoded. Click to pause."
-              : "Capture is paused and requests are not intercepted. Click to resume."
-          }
-        >
-          <span className={`capture-dot ${captureEnabled ? "on" : "off"}`} />
-          Capture
-        </button>
-        <span className="capture-hint" title={captureHint}>
-          {captureHint}
-        </span>
-      </div>
-
       <div className="search-row">
         <div className="search-box">
           <Search size={13} className="search-icon" />
@@ -72,7 +79,7 @@ export function FilterBar({
             ref={searchInputRef}
             type="text"
             className="search-input"
-            placeholder="Search requests… (/)"
+            placeholder="Filter requests… (/)"
             value={filters.query}
             onChange={(e) => onFiltersChange({ ...filters, query: e.target.value })}
             spellCheck={false}
@@ -82,7 +89,7 @@ export function FilterBar({
               type="button"
               className="search-clear"
               onClick={() => onFiltersChange({ ...filters, query: "" })}
-              aria-label="Clear search"
+              aria-label="Clear filter"
             >
               <X size={12} />
             </button>
@@ -119,12 +126,42 @@ export function FilterBar({
           className="view-toggle"
           value={view}
           options={[
-            { id: "grouped", label: "Platforms" },
             { id: "history", label: "History" },
+            { id: "grouped", label: "Platforms" },
           ]}
           onChange={onViewChange}
         />
       </div>
+
+      {visibleSignalPills.length > 0 && (
+        <div
+          className="signal-filter-row"
+          role="group"
+          aria-label="Filter by request distinction"
+        >
+          {visibleSignalPills.map((pill) => {
+            const active = activeSignal === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                className={`signal-pill ${pill.tone} ${active ? "active" : ""}`}
+                aria-pressed={active}
+                onClick={() =>
+                  onFiltersChange({
+                    ...filters,
+                    signal: active ? "all" : pill.id,
+                  })
+                }
+              >
+                <span className="signal-pill-dot" />
+                <span>{pill.label}</span>
+                <span className="signal-pill-count num">{pill.count}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import type {
   GatewayInfo,
   MatcherPerf,
   Platform,
+  ServerSideInfo,
 } from "../core/types";
 import { EMPTY_CAPTURE_STATS } from "../core/types";
 
@@ -38,6 +39,7 @@ export class CaptureObserver {
   private metrics = new Map<number, TabMetrics>();
   private seenUrls = new Map<number, Set<string>>();
   private gateways = new Map<number, GatewayInfo>();
+  private serverSides = new Map<number, ServerSideInfo>();
 
   /** Record one classified request. `platform` is null when the URL matched
    * no known endpoint; the request still counts toward throughput. Returns
@@ -92,6 +94,11 @@ export class CaptureObserver {
     this.gateways.set(tabId, gateway);
   }
 
+  /** Record that server-side tagging / CAPI / 1P proxy traffic was seen on a tab. */
+  noteServerSide(tabId: number, serverSide: ServerSideInfo): void {
+    this.serverSides.set(tabId, serverSide);
+  }
+
   snapshot(tabId: number | undefined): CaptureStats {
     if (tabId === undefined) return EMPTY_CAPTURE_STATS;
 
@@ -112,10 +119,12 @@ export class CaptureObserver {
       });
     }
     const gateway = this.gateways.get(tabId);
+    const serverSide = this.serverSides.get(tabId);
     return {
       platforms: platforms ?? [],
       perf,
       ...(gateway ? { gateway } : {}),
+      ...(serverSide ? { serverSide } : {}),
     };
   }
 
@@ -124,5 +133,6 @@ export class CaptureObserver {
     this.metrics.delete(tabId);
     this.seenUrls.delete(tabId);
     this.gateways.delete(tabId);
+    this.serverSides.delete(tabId);
   }
 }

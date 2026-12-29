@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { MarketingRequest } from "../../core/types";
 import { rawRequest } from "../../test/fixtures";
-import { filterByTab, filterRequests, hasActiveFilters } from "./filters";
+import {
+  filterByTab,
+  filterRequests,
+  hasActiveFilters,
+  PURCHASE_EVENT_FILTER,
+} from "./filters";
 
 function req(tabId: number | undefined, eventName = "purchase"): MarketingRequest {
   const base = rawRequest("https://example.com/g/collect", { tabId });
@@ -69,5 +74,80 @@ describe("filterRequests & hasActiveFilters", () => {
     expect(filtered[0]!.unknown).toBe(true);
     expect(hasActiveFilters({ platform: "unknown", event: "", query: "" })).toBe(true);
     expect(hasActiveFilters({ platform: "all", event: "", query: "" })).toBe(false);
+  });
+
+  it("filters purchases across multiple platforms with PURCHASE_EVENT_FILTER", () => {
+    const ga4Purchase = req(1, "purchase");
+    const tiktokPurchase: MarketingRequest = {
+      ...req(1, "CompletePayment"),
+      platform: "tiktok",
+    };
+    const openaiPurchase: MarketingRequest = {
+      ...req(1, "order_created"),
+      platform: "openai_ads",
+    };
+    const pageView = req(1, "page_view");
+
+    const filtered = filterRequests(
+      [ga4Purchase, tiktokPurchase, openaiPurchase, pageView],
+      { platform: "all", event: PURCHASE_EVENT_FILTER, query: "" }
+    );
+    expect(filtered.map((r) => r.eventName)).toEqual([
+      "purchase",
+      "CompletePayment",
+      "order_created",
+    ]);
+  });
+
+  it("filters by signal pills (purchase, ecommerce, server_side, gtg) and searches server-side/dedup metadata", () => {
+    const sgtmPurchase: MarketingRequest = {
+      ...req(1, "purchase"),
+      serverSide: {
+        kind: "sgtm",
+        badge: "sGTM",
+        label: "Server-Side GTM",
+        host: "sgtm.atlas.example",
+        endpoint: "/g/collect",
+        provider: "Stape",
+      },
+    };
+    const gtgCheckout: MarketingRequest = {
+      ...req(1, "begin_checkout"),
+      gateway: {
+        kind: "google_tag_gateway",
+        host: "atlas.example",
+        pathPrefix: "/metrics",
+      },
+      decoded: {
+        platform: "ga4",
+        eventName: "begin_checkout",
+        standardParameters: [],
+        customParameters: [],
+        contextParameters: [],
+        ecommerce: { items: [{ item_id: "SKU-1" }], value: 49.5 },
+        meta: {},
+      },
+    };
+    const plainPageView = req(1, "page_view");
+    const all = [sgtmPurchase, gtgCheckout, plainPageView];
+
+    expect(
+      filterRequests(all, { platform: "all", event: "", query: "", signal: "purchase" })
+    ).toEqual([sgtmPurchase]);
+    expect(
+      filterRequests(all, { platform: "all", event: "", query: "", signal: "ecommerce" })
+    ).toEqual([sgtmPurchase, gtgCheckout]);
+    expect(
+      filterRequests(all, { platform: "all", event: "", query: "", signal: "server_side" })
+    ).toEqual([sgtmPurchase]);
+    expect(
+      filterRequests(all, { platform: "all", event: "", query: "", signal: "gtg" })
+    ).toEqual([gtgCheckout]);
+    expect(
+      filterRequests(all, { platform: "all", event: "", query: "stape" })
+    ).toEqual([sgtmPurchase]);
+    expect(
+      hasActiveFilters({ platform: "all", event: "", query: "", signal: "server_side" })
+    ).toBe(true);
   });
 });

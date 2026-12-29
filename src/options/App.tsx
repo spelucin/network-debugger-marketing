@@ -59,54 +59,50 @@ export function App() {
   return (
     <div className="options-page">
       <div className="options-card">
-        <h1>Network Decoder</h1>
-        <p className="options-tag">
-          Marketing request debugger{VERSION ? ` · v${VERSION}` : ""}
-        </p>
+        <div className="options-brand">
+          <img
+            src="icons/icon.svg"
+            alt=""
+            className="options-brand-icon"
+            width={40}
+            height={40}
+          />
+          <div className="options-brand-text">
+            <h1>Network Decoder</h1>
+            <p className="options-tag">
+              Marketing request debugger{VERSION ? ` · v${VERSION}` : ""}
+            </p>
+          </div>
+        </div>
 
-        <h2>Capture</h2>
+        <h2>Network Log</h2>
         <div className="options-row">
           <span>
-            Capture network requests
+            Record network log
             <small>
-              On by default. When paused, matching requests are checked but not
-              stored.
+              On by default. When stopped, existing requests remain visible and
+              new requests are not recorded.
             </small>
           </span>
           <Switch
             checked={settings.captureEnabled}
             onChange={(v) => update({ captureEnabled: v })}
-            label="Capture network requests"
+            label="Record network log"
           />
         </div>
 
-        <h2>Record</h2>
         <div className="options-row">
           <span>
-            This tab
+            Preserve log
             <small>
-              Keep the current tab's requests across reloads. Switching tabs
-              clears the view.
+              Do not clear a tab&apos;s log on page reload or navigation. Each
+              tab maintains its own independent request log.
             </small>
           </span>
           <Switch
-            checked={settings.recordThisTab}
-            onChange={(v) => update({ recordThisTab: v })}
-            label="Record this tab"
-          />
-        </div>
-        <div className="options-row">
-          <span>
-            All tabs
-            <small>
-              Keep requests from every tab and site until you clear them. You
-              can combine this with This tab.
-            </small>
-          </span>
-          <Switch
-            checked={settings.recordAllTabs}
-            onChange={(v) => update({ recordAllTabs: v })}
-            label="Record all tabs"
+            checked={settings.preserveLog}
+            onChange={(v) => update({ preserveLog: v })}
+            label="Preserve log"
           />
         </div>
 

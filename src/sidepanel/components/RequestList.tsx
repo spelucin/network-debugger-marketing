@@ -4,6 +4,13 @@ import type { MarketingRequest, Platform } from "../../core/types";
 import { PLATFORM_INFO } from "../../core/types";
 import { formatMoney, formatTimeShort, truncateMiddle } from "../../core/url";
 import { groupByPlatform, requestId } from "../lib/filters";
+import { isPurchaseRequest } from "../lib/ecommerce";
+import {
+  formatServerSideEndpoint,
+  formatServerSideTitle,
+  getGatewayInfo,
+  getServerSideInfo,
+} from "../lib/signals";
 import { PlatformIcon } from "./PlatformIcon";
 import { useVirtualList, type VirtualItem } from "../hooks/useVirtualList";
 
@@ -43,12 +50,18 @@ function Row({
 }) {
   const id = requestId(request);
   const value = valueSummary(request);
-  const gateway = request.decoded?.gateway ?? request.gateway;
+  const isPurchase = isPurchaseRequest(request);
+  const serverSide = getServerSideInfo(request);
+  const gateway = getGatewayInfo(request);
+  const itemCountOnly =
+    !value && (request.decoded?.ecommerce?.items.length ?? 0) > 0
+      ? request.decoded!.ecommerce!.items.length
+      : 0;
 
   return (
     <button
       type="button"
-      className={`request-row ${selected ? "selected" : ""}`}
+      className={`request-row ${selected ? "selected" : ""} ${isPurchase ? "is-purchase" : ""}`}
       style={{ height: ROW_HEIGHT }}
       onClick={() => onSelect(request.id)}
       title={request.url}
@@ -59,7 +72,17 @@ function Row({
       <span className="row-main">
         <span className="row-title">
           <span className="row-event">{request.eventName ?? "Unknown request"}</span>
-          {value && <span className="row-value num">{value}</span>}
+          {isPurchase && <span className="signal-chip purchase">Purchase</span>}
+          {value && (
+            <span className={`row-value num ${isPurchase ? "purchase" : ""}`}>
+              {value}
+            </span>
+          )}
+          {itemCountOnly > 0 && (
+            <span className="signal-chip ecom num">
+              {itemCountOnly} item{itemCountOnly === 1 ? "" : "s"}
+            </span>
+          )}
         </span>
         <span className="row-sub">
           {request.unknown ? (
@@ -75,9 +98,17 @@ function Row({
               )}
             </>
           )}
+          {serverSide && (
+            <span
+              className="signal-chip server"
+              title={`${formatServerSideTitle(serverSide)} (${formatServerSideEndpoint(serverSide)})`}
+            >
+              {serverSide.badge}
+            </span>
+          )}
           {gateway && (
             <span
-              className="row-badge-gtg"
+              className="signal-chip gtg"
               title={`Google Tag Gateway (${gateway.host}${gateway.pathPrefix})`}
             >
               GTG

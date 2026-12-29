@@ -30,35 +30,39 @@ export function SettingsOverlay({ settings, onUpdate, onClose }: Props) {
 
         <div className="settings-body">
           <Setting
-            label="Capture"
-            hint="On by default. When paused, matching requests are checked but not stored."
+            label="Record network log"
+            hint="On by default (Ctrl+E). When stopped, existing requests stay visible and new ones are ignored."
           >
             <Switch
               checked={settings.captureEnabled}
               onChange={(v) => onUpdate({ captureEnabled: v })}
-              label="Capture network requests"
+              label="Record network log"
             />
           </Setting>
 
           <Setting
-            label="Record this tab"
-            hint="Keep the current tab's requests across reloads. Switching tabs clears the view."
+            label="Preserve log"
+            hint="Do not clear a tab's network log on page reload or navigation. Each tab keeps its own independent log."
           >
             <Switch
-              checked={settings.recordThisTab}
-              onChange={(v) => onUpdate({ recordThisTab: v })}
-              label="Record this tab"
+              checked={settings.preserveLog}
+              onChange={(v) => onUpdate({ preserveLog: v })}
+              label="Preserve log"
             />
           </Setting>
 
           <Setting
-            label="Record all tabs"
-            hint="Keep requests from every tab and site until you clear them. You can combine this with This tab."
+            label="List layout"
+            hint="Chronological history (like Chrome DevTools Network) or grouped by platform."
           >
-            <Switch
-              checked={settings.recordAllTabs}
-              onChange={(v) => onUpdate({ recordAllTabs: v })}
-              label="Record all tabs"
+            <Segmented
+              ariaLabel="List layout"
+              value={settings.listView}
+              options={[
+                { id: "history", label: "History" },
+                { id: "grouped", label: "Platforms" },
+              ]}
+              onChange={(listView) => onUpdate({ listView })}
             />
           </Setting>
 

@@ -1,24 +1,19 @@
-import { Play, Radio, RotateCw, WifiOff } from "lucide-react";
+import { Circle, Radio, RotateCw } from "lucide-react";
 import type { DetectedPlatform } from "../../core/types";
 import { PLATFORM_INFO } from "../../core/types";
 import { PlatformIcon } from "./PlatformIcon";
 
 interface Props {
   captureEnabled: boolean;
-  recording: boolean;
+  preserveLog: boolean;
   detectedPlatforms?: DetectedPlatform[];
   onStart: () => void;
   onReload: () => void;
 }
 
-/**
- * Composed empty state. While live it doubles as onboarding: the three
- * things a first-time user needs to do, in order, with the one actionable
- * step (reload) as an inline button.
- */
 export function EmptyState({
   captureEnabled,
-  recording,
+  preserveLog,
   detectedPlatforms = [],
   onStart,
   onReload,
@@ -27,15 +22,16 @@ export function EmptyState({
     return (
       <div className="empty-state">
         <div className="empty-icon">
-          <WifiOff size={22} />
+          <Circle size={20} />
         </div>
-        <div className="empty-title">Capture is paused</div>
+        <div className="empty-title">Recording stopped</div>
         <div className="empty-desc">
-          Requests are not being recorded. Turn capture back on to resume.
+          Click Record (●) in the toolbar or press Ctrl+E to capture network
+          requests on this tab.
         </div>
         <button type="button" className="empty-action" onClick={onStart}>
-          <Play size={13} />
-          Start capture
+          <span className="record-dot-inline" />
+          Record network log
         </button>
       </div>
     );
@@ -46,7 +42,11 @@ export function EmptyState({
       <div className="empty-icon">
         <Radio size={22} />
       </div>
-      <div className="empty-title">Listening for requests</div>
+      <div className="empty-title">Recording network activity…</div>
+      <div className="empty-desc">
+        Perform a request or reload the page to record activity from page load.
+        {preserveLog ? " Preserve log is active across navigations." : ""}
+      </div>
 
       {detectedPlatforms.length > 0 && (
         <div className="detected-strip" aria-label="Detected tags on this page">
@@ -65,33 +65,10 @@ export function EmptyState({
         </div>
       )}
 
-      <ol className="empty-steps">
-        <li className="empty-step">
-          <span className="empty-step-marker num">1</span>
-          <span className="empty-step-text">
-            Reload this tab to capture everything from page load.
-            <button type="button" className="empty-step-action" onClick={onReload}>
-              <RotateCw size={11} />
-              Reload
-            </button>
-          </span>
-        </li>
-        <li className="empty-step">
-          <span className="empty-step-marker num">2</span>
-          <span className="empty-step-text">
-            Browse the site and decoded requests appear here as they fire.
-          </span>
-        </li>
-        {!recording && (
-          <li className="empty-step">
-            <span className="empty-step-marker num">3</span>
-            <span className="empty-step-text">
-              The list resets on navigation. Turn on recording in the header to
-              keep history.
-            </span>
-          </li>
-        )}
-      </ol>
+      <button type="button" className="empty-action" onClick={onReload}>
+        <RotateCw size={12} />
+        Reload page
+      </button>
     </div>
   );
 }

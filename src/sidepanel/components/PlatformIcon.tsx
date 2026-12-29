@@ -79,6 +79,7 @@ const GLYPHS: Record<Exclude<Platform, "unknown">, Glyph> = {
   optimizely: fromMark(PLATFORM_MARKS.optimizely),
   hubspot: fromSimpleIcons(siHubspot),
   hotjar: fromSimpleIcons(siHotjar),
+  openai_ads: fromMark(PLATFORM_MARKS.openai),
 };
 
 /** Official platform marks rendered favicon-style: native artwork on a

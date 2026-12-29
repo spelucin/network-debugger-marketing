@@ -23,6 +23,11 @@ const FIXTURES = path.resolve(ROOT, "scripts", "fixtures");
 const OUT = path.resolve(
   process.env.SCREENSHOT_OUT || path.join(ROOT, "release", "screenshots")
 );
+const SITE_OUT = path.resolve(
+  process.env.SITE_SCREENSHOT_OUT || path.join(ROOT, "site", "screenshots")
+);
+const SITE_ONLY = process.argv.includes("--site-only");
+const CWS_ONLY = process.argv.includes("--cws-only");
 const PORT = 8091;
 
 const PANEL_WIDTH = 456;
@@ -63,9 +68,8 @@ const SHOWCASE_CSS = `
     color: #eceef1;
   }
   .nd-stage-brand img {
-    width: 26px;
-    height: 26px;
-    border-radius: 6px;
+    width: 28px;
+    height: 28px;
     display: block;
   }
   .nd-stage-copy {
@@ -146,9 +150,8 @@ const LARGE_PROMO_CSS = `
     color: #eceef1;
   }
   .nd-stage-brand img {
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
+    width: 26px;
+    height: 26px;
     display: block;
   }
   .nd-stage-copy {
@@ -222,9 +225,8 @@ const SMALL_PROMO_CSS = `
     letter-spacing: -0.01em;
   }
   .nd-stage-brand img {
-    width: 18px;
-    height: 18px;
-    border-radius: 4px;
+    width: 20px;
+    height: 20px;
     display: block;
   }
   .nd-stage-title {
@@ -261,7 +263,117 @@ const SMALL_PROMO_CSS = `
   }
 `;
 
-fs.mkdirSync(OUT, { recursive: true });
+const PANEL_ONLY_CSS = `
+  html, body {
+    width: ${PANEL_WIDTH}px;
+    height: 712px;
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  #nd-stage {
+    display: none !important;
+  }
+  #root {
+    width: ${PANEL_WIDTH}px;
+    height: 712px;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  #root .app {
+    width: 100%;
+    height: 100%;
+  }
+`;
+
+const OG_CARD_CSS = `
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: radial-gradient(900px 540px at 14% 22%, rgba(46, 107, 198, 0.16), transparent 62%), #0f1013;
+    overflow: hidden;
+  }
+  body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 428px;
+    align-items: center;
+    gap: 44px;
+    padding: 36px 52px;
+    box-sizing: border-box;
+  }
+  #nd-stage {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 100%;
+    max-height: 540px;
+    padding: 10px 0;
+    box-sizing: border-box;
+    font-family: var(--font-ui);
+  }
+  .nd-stage-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 16px;
+    font-weight: 640;
+    letter-spacing: -0.015em;
+    color: #eceef1;
+  }
+  .nd-stage-brand img {
+    width: 30px;
+    height: 30px;
+    display: block;
+  }
+  .nd-stage-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .nd-stage-title {
+    margin: 0;
+    font-size: 40px;
+    font-weight: 660;
+    line-height: 1.07;
+    letter-spacing: -0.032em;
+    color: #f5f6f8;
+    text-wrap: balance;
+  }
+  .nd-stage-desc {
+    margin: 0;
+    font-size: 16.5px;
+    line-height: 1.48;
+    color: #a6abb6;
+    max-width: 540px;
+    text-wrap: pretty;
+  }
+  .nd-stage-foot {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: #8fb6f0;
+    letter-spacing: -0.01em;
+  }
+  #root {
+    width: 428px;
+    height: 558px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid #2a2e37;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
+    background: var(--bg);
+  }
+  #root .app {
+    width: 100%;
+    height: 100%;
+  }
+`;
+
+if (!SITE_ONLY) fs.mkdirSync(OUT, { recursive: true });
+if (!CWS_ONLY) fs.mkdirSync(SITE_OUT, { recursive: true });
 if (!fs.existsSync(path.join(DIST, "manifest.json"))) {
   console.error("dist/ not built. Run `npm run build` first.");
   process.exit(1);
@@ -328,7 +440,7 @@ async function mountStage(page, css, { title, desc, foot }) {
       const brand = document.createElement("div");
       brand.className = "nd-stage-brand";
       const img = document.createElement("img");
-      img.src = "icons/icon-48.png";
+      img.src = "icons/icon.svg";
       img.alt = "";
       const brandText = document.createElement("span");
       brandText.textContent = "Network Decoder";
@@ -413,11 +525,23 @@ try {
   }
   const extId = new URL(sw.url()).host;
 
+  const demo = await context.newPage();
+  await demo.bringToFront();
+  const demoTabId = await sw.evaluate(async () => {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    return tabs[0]?.id;
+  });
+  await demo.goto(`http://localhost:${PORT}/demo-traffic.html`, {
+    waitUntil: "domcontentloaded",
+  });
+  await demo.waitForTimeout(2600);
+
   const panel = await context.newPage();
-  await panel.goto(`chrome-extension://${extId}/sidepanel.html`, { waitUntil: "load" });
-  await panel.evaluate(() =>
-    chrome.runtime.sendMessage({ type: "set-record-scope", thisTab: false, allTabs: true })
-  );
+  const panelUrl =
+    demoTabId !== undefined
+      ? `chrome-extension://${extId}/sidepanel.html?tabId=${demoTabId}`
+      : `chrome-extension://${extId}/sidepanel.html`;
+  await panel.goto(panelUrl, { waitUntil: "load" });
   await panel.evaluate(() =>
     chrome.runtime.sendMessage({ type: "set-settings", settings: { theme: "dark" } })
   );
@@ -429,37 +553,73 @@ try {
     await panel.waitForTimeout(idleMs);
   }
 
-  const demo = await context.newPage();
-  await demo.goto(`http://localhost:${PORT}/demo-traffic.html`, {
-    waitUntil: "domcontentloaded",
-  });
-  await demo.waitForTimeout(2600);
-
   await panel.bringToFront();
   const rows = await waitForRows(panel, 5);
   console.log(`panel ready with ${rows} request rows`);
   await panel.waitForTimeout(600);
 
-  // 1) Screenshot 1 (1280x800): Live multi-platform stream + GTG detection.
-  await mountStage(panel, SHOWCASE_CSS, {
-    title: "Every marketing request, decoded as you browse.",
-    desc: "See GA4, Meta, Google Ads, TikTok, and first-party Google Tag Gateway hits live in your Chrome side panel.",
-    foot: "22 platforms supported · Decoded 100% locally in your browser",
-  });
-  await panel.waitForTimeout(450);
-  await panel.screenshot({ path: path.join(OUT, "screenshot-1-main.png") });
+  async function captureRetinaPanel(outPath) {
+    const cdp = await context.newCDPSession(panel);
+    try {
+      await panel.setViewportSize({ width: PANEL_WIDTH, height: 712 });
+      await pageApplyCss(panel, PANEL_ONLY_CSS);
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: PANEL_WIDTH,
+        height: 712,
+        deviceScaleFactor: 2,
+        mobile: false,
+      });
+      await panel.waitForTimeout(220);
+      await panel.locator("#root").screenshot({ path: outPath });
+    } finally {
+      await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+      await cdp.detach().catch(() => {});
+      await panel.setViewportSize({ width: 1280, height: 800 });
+    }
+  }
 
-  // 2) Screenshot 2 (1280x800): Filtered cross-platform conversion check.
+  async function pageApplyCss(page, cssText) {
+    await page.evaluate((css) => {
+      let styleEl = document.getElementById("nd-showcase-style");
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "nd-showcase-style";
+        document.head.appendChild(styleEl);
+      }
+      styleEl.textContent = css;
+    }, cssText);
+  }
+
+  // 1) Screenshot 1: Live multi-platform stream + GTG detection.
+  if (!CWS_ONLY) {
+    await captureRetinaPanel(path.join(SITE_OUT, "panel-stream.png"));
+  }
+  if (!SITE_ONLY) {
+    await mountStage(panel, SHOWCASE_CSS, {
+      title: "Every marketing request, decoded as you browse.",
+      desc: "See GA4, Meta, Google Ads, TikTok, OpenAI Ads, and first-party Google Tag Gateway hits live in your Chrome side panel.",
+      foot: "23 platforms supported · Decoded 100% locally in your browser",
+    });
+    await panel.waitForTimeout(450);
+    await panel.screenshot({ path: path.join(OUT, "screenshot-1-main.png") });
+  }
+
+  // 2) Screenshot 2: Filtered cross-platform conversion check.
   await setSearch(panel, "214.5");
-  await mountStage(panel, SHOWCASE_CSS, {
-    title: "Verify conversions across platforms in one search.",
-    desc: "Filter by value, event name, or ID to confirm GA4, Meta, and Google Ads fire matching totals without duplicate pings.",
-    foot: "Instant search across event names, pixel IDs, and decoded parameters",
-  });
-  await panel.waitForTimeout(450);
-  await panel.screenshot({ path: path.join(OUT, "screenshot-2-filtered.png") });
+  if (!CWS_ONLY) {
+    await captureRetinaPanel(path.join(SITE_OUT, "panel-search.png"));
+  }
+  if (!SITE_ONLY) {
+    await mountStage(panel, SHOWCASE_CSS, {
+      title: "Verify conversions across platforms in one search.",
+      desc: "Filter by value, event name, or ID to confirm GA4, Meta, and Google Ads fire matching totals without duplicate pings.",
+      foot: "Instant search across event names, pixel IDs, and decoded parameters",
+    });
+    await panel.waitForTimeout(450);
+    await panel.screenshot({ path: path.join(OUT, "screenshot-2-filtered.png") });
+  }
 
-  // 3) Screenshot 3 (1280x800): Decoded purchase detail with line-item prices.
+  // 3) Screenshot 3: Decoded purchase detail with line-item prices.
   await setSearch(panel, "");
   await panel.waitForTimeout(400);
   const purchaseRow = panel
@@ -471,47 +631,72 @@ try {
   }
   await purchaseRow.first().click();
   await panel.waitForSelector(".detail");
-  await mountStage(panel, SHOWCASE_CSS, {
-    title: "Line items, totals, and parameter docs built in.",
-    desc: "Inspect transaction totals, product SKUs, quantities, and official parameter definitions without reading raw query strings.",
-    foot: "Typed parameters · Ecommerce breakdown · JSON & CSV export",
-  });
   await panel.evaluate(() => {
     const body = document.querySelector(".detail-body");
-    if (body) body.scrollTop = 126;
+    if (body) body.scrollTop = 0;
   });
-  await panel.waitForTimeout(500);
-  await panel.screenshot({ path: path.join(OUT, "screenshot-3-detail.png") });
+  if (!CWS_ONLY) {
+    await captureRetinaPanel(path.join(SITE_OUT, "panel-detail.png"));
+  }
+  if (!SITE_ONLY) {
+    await mountStage(panel, SHOWCASE_CSS, {
+      title: "Line items, totals, and parameter docs built in.",
+      desc: "Inspect transaction totals, product SKUs, quantities, and official parameter definitions without reading raw query strings.",
+      foot: "Typed parameters · Ecommerce breakdown · JSON & CSV export",
+    });
+    await panel.evaluate(() => {
+      const body = document.querySelector(".detail-body");
+      if (body) body.scrollTop = 0;
+    });
+    await panel.waitForTimeout(500);
+    await panel.screenshot({ path: path.join(OUT, "screenshot-3-detail.png") });
+  }
 
-  // 4) Large promo tile (920x680): clean two-column overview.
-  await panel.setViewportSize({ width: 920, height: 680 });
-  await panel.reload({ waitUntil: "load" });
-  await waitForRows(panel, 4);
-  await mountStage(panel, LARGE_PROMO_CSS, {
-    title: "Marketing requests, decoded live.",
-    desc: "GA4, Meta, Google Ads, TikTok, and 18+ analytics platforms parsed locally in your Chrome side panel.",
-    foot: "No servers · No accounts · Zero telemetry",
-  });
-  await panel.waitForTimeout(500);
-  await panel.screenshot({ path: path.join(OUT, "promo-tile-large.png") });
+  if (!SITE_ONLY) {
+    // 4) Large promo tile (920x680): clean two-column overview.
+    await panel.setViewportSize({ width: 920, height: 680 });
+    await panel.reload({ waitUntil: "load" });
+    await waitForRows(panel, 4);
+    await mountStage(panel, LARGE_PROMO_CSS, {
+      title: "Marketing requests, decoded live.",
+      desc: "GA4, Meta, Google Ads, TikTok, OpenAI Ads, and 18+ analytics platforms parsed locally in your Chrome side panel.",
+      foot: "No servers · No accounts · Zero telemetry",
+    });
+    await panel.waitForTimeout(500);
+    await panel.screenshot({ path: path.join(OUT, "promo-tile-large.png") });
 
-  // 5) Small promo tile (440x280): concise title + live decoded rows.
-  await panel.setViewportSize({ width: 440, height: 280 });
-  await panel.reload({ waitUntil: "load" });
-  await waitForRows(panel, 4);
-  await mountStage(panel, SMALL_PROMO_CSS, {
-    title: "Decode GA4, Meta & TikTok requests live.",
-    desc: "",
-    foot: "",
-  });
-  await panel.evaluate(() => {
-    const list = document.querySelector(".request-list");
-    if (list) list.scrollTop = 138;
-  });
-  await panel.waitForTimeout(500);
-  await panel.screenshot({ path: path.join(OUT, "promo-tile-small.png") });
+    // 5) Small promo tile (440x280): concise title + live decoded rows.
+    await panel.setViewportSize({ width: 440, height: 280 });
+    await panel.reload({ waitUntil: "load" });
+    await waitForRows(panel, 4);
+    await mountStage(panel, SMALL_PROMO_CSS, {
+      title: "Decode GA4, Meta & TikTok requests live.",
+      desc: "",
+      foot: "",
+    });
+    await panel.evaluate(() => {
+      const list = document.querySelector(".request-list");
+      if (list) list.scrollTop = 138;
+    });
+    await panel.waitForTimeout(500);
+    await panel.screenshot({ path: path.join(OUT, "promo-tile-small.png") });
+    console.log(`Saved CWS screenshots to ${OUT}`);
+  }
 
-  console.log(`Saved screenshots to ${OUT}`);
+  if (!CWS_ONLY) {
+    // 6) Open Graph social card (1200x630) for decoder.spelucin.pro.
+    await panel.setViewportSize({ width: 1200, height: 630 });
+    await panel.reload({ waitUntil: "load" });
+    await waitForRows(panel, 4);
+    await mountStage(panel, OG_CARD_CSS, {
+      title: "Every marketing request, decoded live.",
+      desc: "Inspect GA4, Meta, Google Ads, TikTok, OpenAI Ads, and first-party Google Tag Gateway calls locally in your Chrome side panel.",
+      foot: "decoder.spelucin.pro · 23 platforms · 100% local",
+    });
+    await panel.waitForTimeout(500);
+    await panel.screenshot({ path: path.join(SITE_OUT, "og-card.png") });
+    console.log(`Saved website screenshots to ${SITE_OUT}`);
+  }
 } catch (err) {
   console.error("Screenshot run failed:", err.message);
   process.exitCode = 1;

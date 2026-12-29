@@ -4,17 +4,23 @@ import {
 } from "../core/normalize";
 import {
   DEFAULT_SETTINGS,
-  isRecording,
+  PLATFORM_INFO,
   type CaptureSettings,
+  type DecodedEvent,
   type MarketingRequest,
+  type Parameter,
 } from "../core/types";
-import { resolveParser } from "../parsers";
+import { makeParam, resolveParser } from "../parsers";
 import { CaptureObserver } from "./capture-stats";
 import { STATIC_ASSET_RE } from "../shared/detection/url-patterns";
 import {
   detectGoogleTagGatewayUrl,
   toGatewayInfo,
 } from "../shared/detection/google-tag-gateway";
+import {
+  detectServerSideUrl,
+  toServerSideInfo,
+} from "../shared/detection/server-side";
 import { identifySdkScript } from "../shared/detection/script-loads";
 import { classifyBeacon, looksTracked } from "../shared/trackers";
 import { WATCH_URLS } from "../shared/watch-urls";
@@ -87,7 +93,7 @@ function scheduleBadge(count: number) {
     if (value === undefined) return;
     const text = value > 0 ? String(value) : "";
     void chrome.action.setBadgeText({ text }).catch(() => undefined);
-    void chrome.action.setBadgeBackgroundColor({ color: "#6e6bf8" }).catch(() => undefined);
+    void chrome.action.setBadgeBackgroundColor({ color: "#2e6bc6" }).catch(() => undefined);
   }, 400);
 }
 
@@ -109,9 +115,8 @@ function trimRequests() {
   return changed;
 }
 
-/** The requests the panel should show given the current recording scope. */
+/** The requests for the currently active tab (strictly per-tab, like Chrome DevTools Network). */
 function visibleRequests(): MarketingRequest[] {
-  if (settings.recordAllTabs) return requests;
   if (activeTabId === undefined) return requests;
   return requests.filter((r) => r.tabId === activeTabId);
 }
@@ -226,6 +231,8 @@ function processRequest(details: chrome.webRequest.WebRequestBodyDetails) {
     const parser = resolveParser(raw);
     const gtg = detectGoogleTagGatewayUrl(details.url);
     const gateway = gtg ? toGatewayInfo(gtg) : undefined;
+    const ssHit = detectServerSideUrl(details.url, raw.bodyText);
+    const detectedServerSide = ssHit ? toServerSideInfo(ssHit) : undefined;
     if (gateway && details.tabId >= 0) {
       captureObserver.noteGateway(details.tabId, gateway);
     }
@@ -234,21 +241,96 @@ function processRequest(details: chrome.webRequest.WebRequestBodyDetails) {
     if (parser) {
       const decoded = parser.parse(raw);
       const effectiveGateway = decoded.gateway ?? gateway;
+      const effectiveServerSide = decoded.serverSide ?? detectedServerSide;
+      if (effectiveServerSide && details.tabId >= 0) {
+        captureObserver.noteServerSide(details.tabId, effectiveServerSide);
+        // Ensure body-detected 1P proxies also appear in per-tab platform stats.
+        captureObserver.observe(details.tabId, details.url, decoded.platform, 0);
+      }
       marketing = {
         ...raw,
         platform: decoded.platform,
         eventName: decoded.eventName,
         decoded,
         ...(effectiveGateway ? { gateway: effectiveGateway } : {}),
+        ...(effectiveServerSide ? { serverSide: effectiveServerSide } : {}),
         unknown: false,
       };
     } else {
-      marketing = {
-        ...raw,
-        platform: "unknown",
-        ...(gateway ? { gateway } : {}),
-        unknown: true,
-      };
+      if (detectedServerSide && details.tabId >= 0) {
+        captureObserver.noteServerSide(details.tabId, detectedServerSide);
+      }
+      const sdk = identifySdkScript(details.url, details.type);
+      const beaconPlatform = sdk?.platform ?? classifyBeacon(details.url, raw.bodyText);
+      if (sdk) {
+        const contextParameters: Parameter[] = [];
+        for (const [key, rawVal] of Object.entries(raw.queryParams)) {
+          const vals = Array.isArray(rawVal) ? rawVal : [rawVal];
+          for (const val of vals) {
+            contextParameters.push(makeParam(sdk.platform, key, val, "context"));
+          }
+        }
+        const decoded: DecodedEvent = {
+          platform: sdk.platform,
+          eventName: "SDK Load",
+          standardParameters: [],
+          customParameters: [],
+          contextParameters,
+          ...(gateway ? { gateway } : {}),
+          ...(detectedServerSide ? { serverSide: detectedServerSide } : {}),
+          meta: {
+            ...(sdk.scriptId ? { projectId: sdk.scriptId } : {}),
+            protocol: sdk.label,
+          },
+        };
+        marketing = {
+          ...raw,
+          platform: sdk.platform,
+          eventName: "SDK Load",
+          decoded,
+          ...(gateway ? { gateway } : {}),
+          ...(detectedServerSide ? { serverSide: detectedServerSide } : {}),
+          unknown: false,
+        };
+      } else if (beaconPlatform && beaconPlatform !== "unknown") {
+        const contextParameters: Parameter[] = [];
+        for (const [key, rawVal] of Object.entries(raw.queryParams)) {
+          const vals = Array.isArray(rawVal) ? rawVal : [rawVal];
+          for (const val of vals) {
+            contextParameters.push(makeParam(beaconPlatform, key, val, "context"));
+          }
+        }
+        const fallbackEvent = fallbackEndpointEventName(details.url);
+        const decoded: DecodedEvent = {
+          platform: beaconPlatform,
+          eventName: fallbackEvent,
+          standardParameters: [],
+          customParameters: [],
+          contextParameters,
+          ...(gateway ? { gateway } : {}),
+          ...(detectedServerSide ? { serverSide: detectedServerSide } : {}),
+          meta: {
+            protocol: PLATFORM_INFO[beaconPlatform].label,
+          },
+        };
+        marketing = {
+          ...raw,
+          platform: beaconPlatform,
+          eventName: fallbackEvent,
+          decoded,
+          ...(gateway ? { gateway } : {}),
+          ...(detectedServerSide ? { serverSide: detectedServerSide } : {}),
+          unknown: false,
+        };
+      } else {
+        marketing = {
+          ...raw,
+          platform: "unknown",
+          ...(gateway ? { gateway } : {}),
+          ...(detectedServerSide ? { serverSide: detectedServerSide } : {}),
+          unknown: true,
+        };
+      }
     }
 
     requests.push(marketing);
@@ -269,6 +351,17 @@ function processRequest(details: chrome.webRequest.WebRequestBodyDetails) {
  * would just duplicate them. Same cold-start buffering and dedup as the other
  * capture paths: the first observer to see a call wins.
  */
+function fallbackEndpointEventName(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    if (u.pathname.endsWith(".js")) return "SDK Load";
+    const seg = u.pathname.split("/").filter(Boolean).pop();
+    return seg || "Request";
+  } catch {
+    return "Request";
+  }
+}
+
 function resourceTypeToWebRequestType(
   type: string | undefined
 ): "script" | "image" | undefined {
@@ -409,6 +502,11 @@ function recordObservation(
     captureObserver.noteGateway(tabId, toGatewayInfo(gtg));
   }
 
+  const ss = detectServerSideUrl(url);
+  if (ss) {
+    captureObserver.noteServerSide(tabId, toServerSideInfo(ss));
+  }
+
   const sdk = identifySdkScript(url, resourceType);
   if (sdk) {
     // Loader-only presence still counts — a page can load gtag/fbevents
@@ -497,11 +595,10 @@ async function handleMessage(
       scheduleBadge(visibleRequests().length);
       return { ok: true, settings };
     }
-    case "set-record-scope": {
+    case "set-preserve-log": {
       settings = {
         ...settings,
-        recordThisTab: message.thisTab,
-        recordAllTabs: message.allTabs,
+        preserveLog: message.preserveLog,
       };
       await saveSettings(settings);
       scheduleBadge(visibleRequests().length);
@@ -615,7 +712,9 @@ async function init() {
   resolveReady?.();
   // Replay queued navigations before queued requests: a navigation logically
   // precedes that page's tracking burst, so clearing first keeps the burst.
-  for (const tabId of pendingNavClears) clearTabRequests(tabId);
+  if (settings.captureEnabled && !settings.preserveLog) {
+    for (const tabId of pendingNavClears) clearTabRequests(tabId);
+  }
   pendingNavClears.clear();
   const buffered = pendingRequests.splice(0);
   for (const details of buffered) {
@@ -624,16 +723,14 @@ async function init() {
   drainPendingObservations();
 }
 
-/** Clear a tab's capture history when it starts a new page load. */
+/** Clear a tab's capture history when it starts a new page load (unless Preserve log is on). */
 function handleNavigation(tabId: number) {
   if (!ready) {
     pendingNavClears.add(tabId);
     return;
   }
   if (!settings.captureEnabled) return;
-  // Recording keeps the list across refreshes and domain changes; without it
-  // the view is transient and starts fresh on every navigation.
-  if (isRecording(settings)) return;
+  if (settings.preserveLog) return;
   clearTabRequests(tabId);
 }
 
@@ -654,17 +751,15 @@ registerMessaging();
 void init();
 
 chrome.tabs.onActivated.addListener((info) => {
-  const prev = activeTabId;
+  // Like Chrome DevTools Network, each tab maintains its own independent log;
+  // switching tabs never clears either tab's captured requests.
   void persistActiveTab(info.tabId);
-  // Recording across all tabs keeps every tab's history; any other scope
-  // starts fresh on the newly activated tab.
-  if (prev !== undefined && prev !== info.tabId && !settings.recordAllTabs) {
-    clearTabRequests(prev);
-    clearTabRequests(info.tabId);
-  }
 });
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === "loading") handleNavigation(tabId);
+});
+chrome.tabs.onRemoved?.addListener((tabId) => {
+  clearTabRequests(tabId);
 });
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId !== chrome.windows.WINDOW_ID_NONE) void refreshActiveTab();
