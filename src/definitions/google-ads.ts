@@ -34,6 +34,14 @@ export const GOOGLE_ADS_DEFINITIONS: ParameterDefinition[] = [
   define("l", "Language", "The browser language.", "context", { documentationUrl: docs }),
   define("c", "Category", "An internal category parameter.", "context", { documentationUrl: docs }),
   define("o", "Origin", "An internal origin flag.", "context", { documentationUrl: docs }),
+  define("gcs", "Google Consent Status", "Active Consent Mode v1 storage state (G1XY: ad_storage, analytics_storage).", "context", { documentationUrl: "https://developers.google.com/tag-platform/security/concepts/consent-mode" }),
+  define("gcd", "Google Consent Default/State", "Encoded Consent Mode v2 state across ad_storage, analytics_storage, ad_user_data, and ad_personalization.", "context", { documentationUrl: "https://developers.google.com/tag-platform/security/concepts/consent-mode" }),
+  define("dma", "Digital Markets Act", "Whether EEA Digital Markets Act consent enforcement applies (1 = enforced).", "context", { documentationUrl: "https://developers.google.com/tag-platform/security/concepts/consent-mode" }),
+  define("dma_cps", "DMA Cross-Platform Services", "Consented Google services under the EU Digital Markets Act.", "context", { documentationUrl: "https://developers.google.com/tag-platform/security/concepts/consent-mode" }),
+  define("npa", "Non-Personalized Ads", "Disables ad personalization for this request when set to 1.", "context", { documentationUrl: docs }),
+  define("gdpr", "GDPR Applies", "IAB flag indicating whether GDPR applies to this user (1 = yes, 0 = no).", "context", { documentationUrl: docs }),
+  define("gdpr_consent", "IAB TCF Consent String", "IAB Transparency & Consent Framework (TCF v2) encoded consent string.", "context", { documentationUrl: docs }),
+  define("us_privacy", "IAB US Privacy String", "IAB CCPA / US Privacy 4-character opt-out string (e.g. 1YNN).", "context", { documentationUrl: docs }),
 ];
 
 export const GOOGLE_ADS_DEFINITION_MAP = new Map(

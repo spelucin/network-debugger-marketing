@@ -53,7 +53,7 @@ function fromMark(mark: PlatformMark): Glyph {
   return { hex: mark.hex, viewBox: mark.viewBox, body: mark.body };
 }
 
-const GLYPHS: Record<Exclude<Platform, "unknown">, Glyph> = {
+export const GLYPHS: Record<Exclude<Platform, "unknown">, Glyph> = {
   ga4: fromSimpleIcons(siGoogleanalytics),
   universal_analytics: grayed(siGoogleanalytics),
   google_ads: fromSimpleIcons(siGoogleads),

@@ -694,3 +694,151 @@ describe("DevTools Network per-tab isolation & Preserve log", () => {
     expect(snap.snapshot?.requests.filter((r) => r.tabId === 8)).toHaveLength(0);
   });
 });
+
+describe("GTM origin & Consent Mode enrichment", () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  it("marks GTM-triggered requests, backfills single-tab container ID, and avoids self-marking gtm.js", async () => {
+    await import("./index");
+    flushStorage();
+    await getSnapshot();
+
+    // 1. GTM container load arrives first on tab 7 — records GTM-TAB777 without self-badging
+    listeners["beforeRequest"]!({
+      requestId: "gtm-1",
+      tabId: 7,
+      method: "GET",
+      type: "script",
+      url: "https://www.googletagmanager.com/gtm.js?id=GTM-TAB777",
+    });
+
+    // 2. GA4 hit with GTM compiler hash (`gtm=45He...`) and Google Consent Mode v2 (`gcs=G100&gcd=13p3p3p3p5`)
+    listeners["beforeRequest"]!({
+      requestId: "ga-1",
+      tabId: 7,
+      method: "GET",
+      type: "xmlhttprequest",
+      url: "https://www.google-analytics.com/g/collect?v=2&tid=G-ABC123&en=page_view&gtm=45He68j1v9191109959za200&gcs=G100&gcd=13p3p3p3p5&dma=1",
+    });
+
+    // 3. Standalone gtag.js hit (`gtm=45je...` without parent GTM link) on another tab
+    listeners["beforeRequest"]!({
+      requestId: "ga-2",
+      tabId: 9,
+      method: "GET",
+      type: "xmlhttprequest",
+      url: "https://www.google-analytics.com/g/collect?v=2&tid=G-SOLO99&en=page_view&gtm=45je5410v9100000000za200",
+    });
+
+    const snap = await getSnapshot();
+    const list = snap.snapshot?.requests ?? [];
+
+    const gtmContainer = list.find((r) => r.platform === "gtm");
+    expect(gtmContainer?.eventName).toBe("Container Load");
+    expect(gtmContainer?.gtm).toBeUndefined();
+
+    const gaGtm = list.find((r) => r.tabId === 7 && r.platform === "ga4");
+    expect(gaGtm?.gtm).toEqual({
+      method: "parameter",
+      containerId: "GTM-TAB777",
+    });
+    expect(gaGtm?.consent).toMatchObject({
+      protocol: "Google Consent Mode v2",
+      overall: "denied",
+      cookielessPing: true,
+    });
+
+    const gaSolo = list.find((r) => r.tabId === 9 && r.platform === "ga4");
+    expect(gaSolo?.gtm).toBeUndefined();
+  });
+
+  it("enriches an already-captured webRequest when mainworld GTM initiator arrives milliseconds later", async () => {
+    await import("./index");
+    flushStorage();
+    await getSnapshot();
+
+    const META_URL =
+      "https://www.facebook.com/tr/?id=999111&ev=Purchase&cd%5Bvalue%5D=89&cd%5Bcurrency%5D=USD";
+
+    // webRequest wins the race first (no call-stack info)
+    listeners["beforeRequest"]!({
+      requestId: "meta-1",
+      tabId: 7,
+      method: "GET",
+      type: "image",
+      url: META_URL,
+    });
+
+    // Main-world DOM img.src initiator arrives 3ms later with GTM stack attribution
+    await new Promise((resolve) => {
+      listeners["message"]!(
+        {
+          type: "mainworld-initiator",
+          url: META_URL,
+          gtm: { method: "stack", containerId: "GTM-RACE01" },
+        },
+        { tab: { id: 7 } },
+        resolve
+      );
+    });
+
+    const snap = await getSnapshot();
+    const metaReqs = (snap.snapshot?.requests ?? []).filter(
+      (r) => r.platform === "meta"
+    );
+    expect(metaReqs).toHaveLength(1);
+    expect(metaReqs[0]?.gtm).toEqual({
+      method: "stack",
+      containerId: "GTM-RACE01",
+    });
+  });
+
+  it("pairs in-page Clarity consentv2 commands with Clarity beacons without leaking onto Meta", async () => {
+    await import("./index");
+    flushStorage();
+    await getSnapshot();
+
+    await new Promise((resolve) => {
+      listeners["message"]!(
+        {
+          type: "mainworld-consent",
+          pageConsent: {
+            clarity: {
+              ad_storage: { status: "denied", origin: "updated" },
+              analytics_storage: { status: "granted", origin: "updated" },
+            },
+          },
+        },
+        { tab: { id: 7 } },
+        resolve
+      );
+    });
+
+    listeners["beforeRequest"]!({
+      requestId: "cl-1",
+      tabId: 7,
+      method: "POST",
+      type: "xmlhttprequest",
+      url: "https://www.clarity.ms/collect",
+    });
+    listeners["beforeRequest"]!({
+      requestId: "fb-1",
+      tabId: 7,
+      method: "GET",
+      type: "image",
+      url: "https://www.facebook.com/tr/?id=12345&ev=PageView",
+    });
+
+    const snap = await getSnapshot();
+    const clarityReq = snap.snapshot?.requests.find((r) => r.platform === "clarity");
+    expect(clarityReq?.consent).toMatchObject({
+      protocol: "Clarity Consent v2",
+      overall: "partial",
+    });
+
+    const metaReq = snap.snapshot?.requests.find((r) => r.platform === "meta");
+    expect(metaReq?.consent).toBeUndefined();
+  });
+});

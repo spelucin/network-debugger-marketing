@@ -1,5 +1,8 @@
 import type {
+  ConsentInfo,
   GatewayInfo,
+  GtmOriginInfo,
+  GtmOriginMethod,
   MarketingRequest,
   Platform,
   ServerSideInfo,
@@ -10,6 +13,8 @@ export type SignalFilter =
   | "all"
   | "purchase"
   | "ecommerce"
+  | "gtm"
+  | "consent"
   | "server_side"
   | "gtg";
 
@@ -25,6 +30,25 @@ export function getGatewayInfo(
   return request.decoded?.gateway ?? request.gateway;
 }
 
+export function getGtmInfo(
+  request: MarketingRequest
+): GtmOriginInfo | undefined {
+  if (
+    request.platform === "gtm" &&
+    request.eventName !== "Tag Load" &&
+    request.eventName !== "Destination Load"
+  ) {
+    return undefined;
+  }
+  return request.decoded?.gtm ?? request.gtm;
+}
+
+export function getConsentInfo(
+  request: MarketingRequest
+): ConsentInfo | undefined {
+  return request.decoded?.consent ?? request.consent;
+}
+
 export function isServerSideRequest(request: MarketingRequest): boolean {
   return Boolean(getServerSideInfo(request));
 }
@@ -33,11 +57,80 @@ export function isGatewayRequest(request: MarketingRequest): boolean {
   return Boolean(getGatewayInfo(request));
 }
 
+export function isGtmRequest(request: MarketingRequest): boolean {
+  return Boolean(getGtmInfo(request));
+}
+
+export function isConsentRequest(request: MarketingRequest): boolean {
+  return Boolean(getConsentInfo(request));
+}
+
 export function isEcommerceRequest(request: MarketingRequest): boolean {
   return (
     isPurchaseRequest(request) ||
     hasEcommerceContent(request.decoded?.ecommerce)
   );
+}
+
+export function formatGtmMethodLabel(method: GtmOriginMethod): string {
+  switch (method) {
+    case "stack":
+      return "Direct GTM tag execution";
+    case "sdk":
+      return "GTM-loaded SDK";
+    case "parameter":
+      return "GTM protocol signature";
+  }
+}
+
+export function formatGtmTitle(gtm: GtmOriginInfo): string {
+  const base =
+    gtm.method === "sdk"
+      ? "Sent via GTM-loaded SDK"
+      : "Sent via Google Tag Manager";
+  return gtm.containerId ? `${base} · ${gtm.containerId}` : base;
+}
+
+export function formatConsentBadgeLabel(consent: ConsentInfo): string {
+  switch (consent.overall) {
+    case "granted":
+      return "Consent ✓";
+    case "denied":
+      return consent.raw?.ldu ? "LDU" : "Consent ✕";
+    case "partial":
+      return "Consent ◐";
+    case "configured":
+      if (consent.raw?.gdprConsent) return "TCF";
+      if (consent.raw?.gpp) return "GPP";
+      return "Privacy";
+  }
+}
+
+export function formatConsentOverallLabel(consent: ConsentInfo): string {
+  switch (consent.overall) {
+    case "granted":
+      return "Granted";
+    case "denied":
+      return consent.raw?.ldu ? "Restricted" : "Denied";
+    case "partial":
+      return "Partial";
+    case "configured":
+      return "Configured";
+  }
+}
+
+export function formatConsentTitle(consent: ConsentInfo): string {
+  const parts: string[] = [consent.protocol];
+  if (consent.signals.length > 0) {
+    const summary = consent.signals
+      .map((s) => `${s.key}: ${s.status}${s.origin ? ` (${s.origin})` : ""}`)
+      .join(" · ");
+    parts.push(summary);
+  }
+  if (consent.cookielessPing) {
+    parts.push("cookieless ping");
+  }
+  return parts.join(" — ");
 }
 
 const CAPI_DEDUP_PLATFORMS: ReadonlySet<Platform> = new Set([

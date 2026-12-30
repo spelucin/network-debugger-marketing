@@ -22,6 +22,10 @@ export const BING_DEFINITIONS: ParameterDefinition[] = [
   define("p", "Page URL", "The URL of the page where the event fired.", "context", { type: "url", documentationUrl: BING_DOCS }),
   define("r", "Referrer", "The URL of the referring page.", "context", { type: "url", documentationUrl: BING_DOCS }),
   define("res", "Screen Resolution", "The user's screen resolution (e.g. '1920x1080').", "context", { documentationUrl: BING_DOCS }),
+  define("asc", "Ad Storage Consent", "Microsoft UET Consent Mode signal ('G' = Granted, 'D' = Denied).", "context", { documentationUrl: BING_DOCS }),
+  define("gdpr", "GDPR Applies", "IAB flag indicating whether GDPR applies (1 = yes, 0 = no).", "context", { documentationUrl: BING_DOCS }),
+  define("gdpr_consent", "IAB TCF Consent String", "IAB Transparency & Consent Framework (TCF v2) encoded consent string.", "context", { documentationUrl: BING_DOCS }),
+  define("us_privacy", "IAB US Privacy String", "IAB CCPA / US Privacy 4-character opt-out string.", "context", { documentationUrl: BING_DOCS }),
 ];
 
 export const BING_DEFINITION_MAP = new Map(

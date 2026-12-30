@@ -60,6 +60,9 @@ export const META_TRANSPORT_DEFINITIONS: ParameterDefinition[] = [
   define("dbg", "Debug", "Whether the request is in debug mode.", "context", { type: "boolean", documentationUrl: docs }),
   define("cd", "Custom Data", "Container for event-specific data parameters.", "context", { documentationUrl: docs }),
   define("ud", "User Data", "Container for user data parameters (email, phone, etc.).", "context", { documentationUrl: docs }),
+  define("dpo", "Data Processing Options", "Meta Limited Data Use flag (e.g. 'LDU' restricts data processing under US state privacy laws).", "context", { documentationUrl: docs }),
+  define("dpoco", "Data Processing Country", "Country code for Meta Limited Data Use (0 = automatic geolocation, 1 = US).", "context", { type: "number", documentationUrl: docs }),
+  define("dpost", "Data Processing State", "State code for Meta Limited Data Use (e.g. 1000 = California, 0 = automatic).", "context", { type: "number", documentationUrl: docs }),
 ];
 
 export const META_DEFINITION_MAP = new Map(

@@ -8,8 +8,10 @@ import {
 } from "../lib/filters";
 import { isPurchaseRequest } from "../lib/ecommerce";
 import {
+  isConsentRequest,
   isEcommerceRequest,
   isGatewayRequest,
+  isGtmRequest,
   isServerSideRequest,
 } from "../lib/signals";
 import type { ListView } from "./RequestList";
@@ -38,7 +40,7 @@ export function FilterBar({
   const signalPills: Array<{
     id: Exclude<SignalFilter, "all">;
     label: string;
-    tone: "purchase" | "ecom" | "server" | "gtg";
+    tone: "purchase" | "ecom" | "gtm" | "consent" | "server" | "gtg";
     count: number;
   }> = [
     {
@@ -52,6 +54,18 @@ export function FilterBar({
       label: "Ecommerce",
       tone: "ecom",
       count: requests.filter(isEcommerceRequest).length,
+    },
+    {
+      id: "gtm",
+      label: "GTM",
+      tone: "gtm",
+      count: requests.filter(isGtmRequest).length,
+    },
+    {
+      id: "consent",
+      label: "Consent",
+      tone: "consent",
+      count: requests.filter(isConsentRequest).length,
     },
     {
       id: "server_side",

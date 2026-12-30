@@ -217,6 +217,59 @@ export interface ServerSideInfo {
   provider?: string;
 }
 
+export type GtmOriginMethod = "stack" | "sdk" | "parameter";
+
+/** Metadata present when a request was triggered or sent via Google Tag Manager. */
+export interface GtmOriginInfo {
+  /** GTM web container ID when identifiable, e.g. "GTM-N7Q3XK4". */
+  containerId?: string;
+  /** How GTM origin was established. */
+  method: GtmOriginMethod;
+}
+
+export type ConsentSignalStatus = "granted" | "denied" | "not_set";
+export type ConsentOverallState = "granted" | "denied" | "partial" | "configured";
+
+export interface ConsentSignalEntry {
+  /** Canonical signal key, e.g. "ad_storage", "analytics_storage", "ad_user_data", "ad_personalization". */
+  key: string;
+  /** Human-readable label, e.g. "Ad Storage", "Analytics Storage". */
+  label: string;
+  status: ConsentSignalStatus;
+  /** Whether this state came from a default command or a user consent update. */
+  origin?: "default" | "updated";
+  /** Decoded provenance description, e.g. "Denied by default", "Granted on update (was denied)". */
+  detail?: string;
+}
+
+export interface ConsentRawInfo {
+  gcs?: string;
+  gcd?: string;
+  dma?: boolean;
+  dmaCps?: string;
+  npa?: boolean;
+  asc?: string;
+  gdpr?: boolean;
+  gdprConsent?: string;
+  usPrivacy?: string;
+  gpp?: string;
+  gppSid?: string;
+  ldu?: boolean;
+}
+
+export interface ConsentInfo {
+  /** Protocol or mechanism name, e.g. "Google Consent Mode v2", "Microsoft UET Consent Mode". */
+  protocol: string;
+  /** Rollup state across active consent signals. */
+  overall: ConsentOverallState;
+  /** Ordered per-signal breakdown. */
+  signals: ConsentSignalEntry[];
+  /** True when a Google measurement hit fires while storage consent is denied (Advanced Consent Mode). */
+  cookielessPing?: boolean;
+  /** Raw parameter / framework attributes when present. */
+  raw?: ConsentRawInfo;
+}
+
 export interface DecodedEvent {
   platform: Platform;
   eventName: string;
@@ -229,6 +282,10 @@ export interface DecodedEvent {
   gateway?: GatewayInfo;
   /** Present when the request targets a server-side tagging / CAPI / 1P proxy endpoint. */
   serverSide?: ServerSideInfo;
+  /** Present when the request was triggered or sent via Google Tag Manager. */
+  gtm?: GtmOriginInfo;
+  /** Present when Consent Mode or privacy framework signals apply to the request. */
+  consent?: ConsentInfo;
 }
 
 export interface MarketingRequest {
@@ -248,6 +305,10 @@ export interface MarketingRequest {
   gateway?: GatewayInfo;
   /** Present when the request targets a server-side tagging / CAPI / 1P proxy endpoint. */
   serverSide?: ServerSideInfo;
+  /** Present when the request was triggered or sent via Google Tag Manager. */
+  gtm?: GtmOriginInfo;
+  /** Present when Consent Mode or privacy framework signals apply to the request. */
+  consent?: ConsentInfo;
   unknown: boolean;
   sizeBytes?: number;
 }

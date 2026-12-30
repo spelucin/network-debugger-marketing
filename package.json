@@ -15,7 +15,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "icons": "node scripts/generate-icons.mjs",
-    "verify": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "screenshots": "node scripts/screenshots.mjs",
+    "site": "node scripts/build-site.mjs",
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run build && npm run site",
     "zip": "node scripts/zip.mjs"
   },
   "dependencies": {

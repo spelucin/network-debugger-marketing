@@ -5,12 +5,33 @@ import type {
   MarketingRequest,
 } from "../core/types";
 
+/** GTM initiator detected inside the page's MAIN world via JS call stack. */
+export interface MainWorldGtmInitiator {
+  method: "stack" | "sdk";
+  containerId?: string;
+}
+
+/** Single signal entry observed from an in-page consent API call. */
+export interface MainWorldConsentSignal {
+  status: "granted" | "denied";
+  origin: "default" | "updated";
+}
+
+/** Per-vendor consent states observed inside the page's MAIN world. */
+export interface MainWorldPageConsent {
+  google?: Record<string, MainWorldConsentSignal>;
+  clarity?: Record<string, MainWorldConsentSignal>;
+  bing?: Record<string, MainWorldConsentSignal>;
+}
+
 /** A tracking call observed inside the page (main-world hooks). */
 export interface MainWorldRequestPayload {
   kind: "fetch" | "xhr" | "beacon";
   method: string;
   url: string;
   bodyText?: string;
+  gtm?: MainWorldGtmInitiator;
+  pageConsent?: MainWorldPageConsent;
 }
 
 /** A resource load observed by the page-side PerformanceObserver. The type is
@@ -19,6 +40,7 @@ export interface MainWorldRequestPayload {
 export interface MainWorldResource {
   url: string;
   type?: string;
+  gtm?: MainWorldGtmInitiator;
 }
 
 /** Messages sent from the side panel / options page / content scripts. */
@@ -28,6 +50,8 @@ export type PanelToBackgroundMessage =
   | { type: "clear-capture" }
   | { type: "mainworld-request"; payload: MainWorldRequestPayload }
   | { type: "mainworld-resources"; resources: MainWorldResource[] }
+  | { type: "mainworld-initiator"; url: string; gtm: MainWorldGtmInitiator }
+  | { type: "mainworld-consent"; pageConsent: MainWorldPageConsent }
   | { type: "clear-tab"; tabId: number }
   | { type: "set-capture-enabled"; enabled: boolean }
   | { type: "set-preserve-log"; preserveLog: boolean }

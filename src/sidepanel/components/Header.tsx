@@ -1,18 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Ban,
-  Download,
-  Info,
-  RotateCw,
-  Settings,
-  FileJson,
-  FileSpreadsheet,
-} from "lucide-react";
-import type { MarketingRequest } from "../../core/types";
-import { buildCsvExport, buildJsonExport, downloadFile } from "../lib/export";
+import { Ban, Info, RotateCw, Settings } from "lucide-react";
+import type { DetectedPlatform, MarketingRequest } from "../../core/types";
+import { ExportMenu } from "./ExportMenu";
 
 interface Props {
   requests: MarketingRequest[];
+  exportRequests: MarketingRequest[];
+  detectedPlatforms?: DetectedPlatform[];
   filteredCount?: number;
   captureEnabled: boolean;
   preserveLog: boolean;
@@ -23,10 +16,13 @@ interface Props {
   onOpenSettings: () => void;
   onOpenAbout: () => void;
   onRefreshTab: () => void;
+  onExportFeedback?: (message: string) => void;
 }
 
 export function Header({
   requests,
+  exportRequests,
+  detectedPlatforms,
   filteredCount,
   captureEnabled,
   preserveLog,
@@ -37,45 +33,11 @@ export function Header({
   onOpenSettings,
   onOpenAbout,
   onRefreshTab,
+  onExportFeedback,
 }: Props) {
-  const [exportOpen, setExportOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!exportOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setExportOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [exportOpen]);
-
   const count = requests.length;
+  const hasFilters = filteredCount !== undefined;
   const isFiltered = filteredCount !== undefined && filteredCount !== count;
-  const stamp = useMemo(
-    () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-"),
-    []
-  );
-
-  const doExport = (kind: "json" | "csv") => {
-    if (kind === "json") {
-      downloadFile(
-        `network-decoder-${stamp}.json`,
-        buildJsonExport(requests),
-        "application/json"
-      );
-    } else {
-      downloadFile(
-        `network-decoder-${stamp}.csv`,
-        buildCsvExport(requests),
-        "text/csv"
-      );
-    }
-    setExportOpen(false);
-  };
 
   return (
     <header className="app-header">
@@ -148,35 +110,13 @@ export function Header({
           <RotateCw size={14} />
         </button>
 
-        <div className="menu-wrap" ref={menuRef}>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setExportOpen((v) => !v)}
-            disabled={count === 0}
-            title="Export network log"
-            aria-label="Export network log"
-            aria-expanded={exportOpen}
-          >
-            <Download size={14} />
-          </button>
-          {exportOpen && (
-            <>
-              <div className="menu-backdrop" onClick={() => setExportOpen(false)} />
-              <div className="menu" role="menu">
-                <div className="menu-label">Export tab log</div>
-                <button type="button" role="menuitem" onClick={() => doExport("json")}>
-                  <span className="menu-icon"><FileJson size={14} /></span>
-                  JSON <span className="menu-hint">normalized</span>
-                </button>
-                <button type="button" role="menuitem" onClick={() => doExport("csv")}>
-                  <span className="menu-icon"><FileSpreadsheet size={14} /></span>
-                  CSV <span className="menu-hint">table</span>
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+        <ExportMenu
+          requests={exportRequests}
+          scope={hasFilters ? "filtered" : "tab"}
+          totalTabCount={count}
+          detectedPlatforms={detectedPlatforms}
+          onFeedback={onExportFeedback}
+        />
 
         <button
           type="button"

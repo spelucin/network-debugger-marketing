@@ -43,6 +43,8 @@
 
   --success: #177a52;
   --server: #9a5b13;
+  --gtm: #5b4bc4;
+  --consent: #0f766e;
   --warn: #995c07;
   --danger: #c0362c;
   --info: #2563c9;
@@ -85,6 +87,8 @@
 
   --success: #4cc38a;
   --server: #e0a458;
+  --gtm: #a597f7;
+  --consent: #4fd1c5;
   --warn: #e0a458;
   --danger: #ef7a72;
   --info: #79aaf3;
@@ -610,6 +614,11 @@ select {
   pointer-events: none;
 }
 
+.icon-btn.copied {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+
 .icon-btn.danger:hover {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   color: var(--danger);
@@ -689,6 +698,73 @@ select {
   margin-left: auto;
   font-size: 10.5px;
   color: var(--text-3);
+}
+
+.export-menu {
+  min-width: 214px;
+}
+
+.menu-scope {
+  padding: 6px 8px 5px;
+  margin-bottom: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-divider {
+  height: 1px;
+  margin: 4px 4px;
+  background: var(--border);
+}
+
+.export-toast {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 0 auto;
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text);
+  pointer-events: none;
+  animation: toast-in 0.16s cubic-bezier(0.3, 0, 0.4, 1);
+}
+
+.export-toast-icon {
+  color: var(--success);
+  flex-shrink: 0;
+}
+
+.export-toast-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* ------------------------------------------------------------
@@ -1050,6 +1126,36 @@ select {
   border-color: var(--border);
 }
 
+.signal-chip.gtm {
+  color: var(--gtm);
+  background: color-mix(in srgb, var(--gtm) 11%, transparent);
+  border-color: color-mix(in srgb, var(--gtm) 30%, transparent);
+}
+
+.signal-chip.consent-granted {
+  color: var(--consent);
+  background: color-mix(in srgb, var(--consent) 11%, transparent);
+  border-color: color-mix(in srgb, var(--consent) 30%, transparent);
+}
+
+.signal-chip.consent-denied {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 11%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+
+.signal-chip.consent-partial {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 32%, transparent);
+}
+
+.signal-chip.consent-configured {
+  color: var(--consent);
+  background: color-mix(in srgb, var(--consent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--consent) 26%, transparent);
+}
+
 .signal-filter-row {
   display: flex;
   flex-wrap: wrap;
@@ -1104,6 +1210,14 @@ select {
   background: var(--text-2);
 }
 
+.signal-pill.gtm .signal-pill-dot {
+  background: var(--gtm);
+}
+
+.signal-pill.consent .signal-pill-dot {
+  background: var(--consent);
+}
+
 .signal-pill-count {
   font-size: 10px;
   color: var(--text-3);
@@ -1131,6 +1245,18 @@ select {
   color: var(--text);
   background: var(--surface);
   border-color: var(--border-strong);
+}
+
+.signal-pill.active.gtm {
+  color: var(--gtm);
+  background: color-mix(in srgb, var(--gtm) 12%, transparent);
+  border-color: color-mix(in srgb, var(--gtm) 34%, transparent);
+}
+
+.signal-pill.active.consent {
+  color: var(--consent);
+  background: color-mix(in srgb, var(--consent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--consent) 34%, transparent);
 }
 
 .signal-pill.active .signal-pill-count {
@@ -1738,8 +1864,45 @@ select {
   flex-shrink: 0;
 }
 
-.toolbar-copy {
+.toolbar-copy,
+.toolbar-export {
   margin-left: auto;
+}
+
+.export-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.export-toolbar-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--surface-3);
+}
+
+.export-toolbar-btn.copied {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 35%, var(--border));
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+}
+
+.export-toolbar-caret {
+  opacity: 0.7;
+  transition: transform 0.14s ease;
+}
+
+.export-toolbar-caret.open {
+  transform: rotate(180deg);
 }
 
 .detail-body {
@@ -1760,6 +1923,9 @@ select {
 
 .detail-raw-routing {
   padding: 10px 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .detail-meta-card {
@@ -1801,6 +1967,10 @@ select {
 
 .meta-row-icon.gtg {
   color: var(--accent);
+}
+
+.meta-row-icon.gtm {
+  color: var(--gtm);
 }
 
 .meta-row-icon.dedup {
@@ -2144,6 +2314,168 @@ select {
 
 .tooltip-link:hover {
   text-decoration: underline;
+}
+
+/* Ecommerce */
+
+/* Consent Mode card */
+
+.consent-card.overall-denied {
+  border-color: color-mix(in srgb, var(--danger) 30%, var(--border));
+}
+
+.consent-card.overall-partial {
+  border-color: color-mix(in srgb, var(--warn) 30%, var(--border));
+}
+
+.consent-card.overall-granted {
+  border-color: color-mix(in srgb, var(--consent) 28%, var(--border));
+}
+
+.consent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.consent-header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.consent-header-icon {
+  flex-shrink: 0;
+  color: var(--consent);
+}
+
+.consent-header-icon.denied {
+  color: var(--danger);
+}
+
+.consent-header-icon.partial {
+  color: var(--warn);
+}
+
+.consent-header-title {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+}
+
+.consent-protocol {
+  font-size: 10.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.consent-callout {
+  padding: 7px 12px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--warn) 8%, var(--surface));
+  border-bottom: 1px solid var(--border);
+}
+
+.consent-callout strong {
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.consent-signals {
+  display: flex;
+  flex-direction: column;
+}
+
+.consent-signal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.consent-signal-row:last-child {
+  border-bottom: none;
+}
+
+.consent-signal-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.consent-signal-label {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text);
+}
+
+.consent-signal-key {
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.consent-signal-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.consent-signal-detail {
+  font-size: 10.5px;
+  color: var(--text-3);
+  text-align: right;
+}
+
+.consent-state-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+.consent-state-pill.granted {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 11%, transparent);
+  border-color: color-mix(in srgb, var(--success) 28%, transparent);
+}
+
+.consent-state-pill.denied {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 11%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
+}
+
+.consent-meta-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
 }
 
 /* Ecommerce */

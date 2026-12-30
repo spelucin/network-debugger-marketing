@@ -42,9 +42,9 @@ developer or third parties, sell it, or use it for advertising.
 - [x] Screenshot #2 (1280×800) — cross-platform conversion verification with reconciled search count
 - [x] Screenshot #3 (1280×800) — GA4 purchase detail view with typed parameters, inline docs, and decoded line-item prices & quantities
 - [x] Small promo tile (440×280) & large promo tile (920×680)
-- [ ] Publish `docs/` with GitHub Pages and verify the privacy policy URL is publicly accessible
-- [ ] Add that privacy policy URL and complete the Dashboard Privacy practices declarations
-- [ ] Complete Store listing, support URL, distribution, and permission justifications
+- [ ] Point `decoder.spelucin.pro` DNS `CNAME` (`decoder` → `spelucin.github.io`), set GitHub Pages source to **GitHub Actions**, and verify `https://decoder.spelucin.pro/privacy/` loads publicly
+- [ ] Add `https://decoder.spelucin.pro/privacy/` and complete the Dashboard Privacy practices declarations
+- [ ] Complete Store listing, homepage URL (`https://decoder.spelucin.pro`), support URL, distribution, and permission justifications
 
 The three screenshots and small promo tile are already present in
 `release/screenshots/` at the listed dimensions. Chrome Web Store no longer
@@ -57,6 +57,8 @@ offers the large promo tile upload field.
 - **Host access:** The extension watches the supported tracking hosts listed in `manifest.json`. Its content script runs on HTTP and HTTPS pages because tracking endpoints can be called from any site, including first-party collection endpoints; page-side checks only report matching traffic.
 - **Permission rationale:** `webRequest` observes matching requests; `storage` holds settings and the current browser-session capture; `sidePanel` displays decoded events. The content script is limited to HTTP and HTTPS pages because a tracker may send requests from any site. `storage.session` has a fixed 10 MiB quota, so the app applies a 7 MiB safety budget; `unlimitedStorage` does not raise the session-area quota. `alarms` was removed along with periodic service-worker keepalive calls.
 - **Limited Use:** Captured data is used only to provide request inspection and decoding, is not used for advertising or sold, and is not shared with people or third parties.
+- **Official / Homepage URL:** `https://decoder.spelucin.pro`
+- **Privacy Policy URL:** `https://decoder.spelucin.pro/privacy/`
 - **Support URL:** `https://github.com/spelucin/network-debugger-marketing/issues`
 
 Before submission, confirm these statements against the Dashboard's exact

@@ -10,7 +10,7 @@ A Chrome extension that shows the marketing requests your browser sends to GA4, 
 - **Ecommerce breakdown** — items, transaction ids, value/currency pulled out of purchase-style events
 - **Platform detection** — detects SDK loader scripts (GTM container ids, GA4 measurement ids, pixel ids…) even before any beacon fires
 - **Recording scopes** — transient capture-only view by default; opt-in to record the current tab or every tab, with a configurable retention limit
-- **Export** — copy or download captured requests
+- **Export** — copy a Markdown report for humans, copy a token-efficient payload for AI agents, or download JSON and CSV files
 
 ## Supported platforms
 

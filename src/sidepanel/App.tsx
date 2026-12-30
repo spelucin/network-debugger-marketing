@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import { useCapture } from "./hooks/useCapture";
 import { Header } from "./components/Header";
 import { FilterBar } from "./components/FilterBar";
@@ -38,8 +39,29 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [navigating, setNavigating] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const listScrollTopRef = useRef(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const exportNoticeTimerRef = useRef<number | null>(null);
+
+  const handleExportFeedback = useCallback((message: string) => {
+    setExportNotice(message);
+    if (exportNoticeTimerRef.current !== null) {
+      window.clearTimeout(exportNoticeTimerRef.current);
+    }
+    exportNoticeTimerRef.current = window.setTimeout(() => {
+      setExportNotice(null);
+      exportNoticeTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (exportNoticeTimerRef.current !== null) {
+        window.clearTimeout(exportNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   // Track the active tab's page loads: while a navigation is in flight and
   // nothing has been captured yet, the panel shows an intermediate loading
@@ -230,6 +252,8 @@ export function App() {
     <div className="app">
       <Header
         requests={visibleRequests}
+        exportRequests={orderedRequests}
+        detectedPlatforms={stats.platforms}
         filteredCount={hasActiveFilters(filters) ? filtered.length : undefined}
         captureEnabled={captureEnabled}
         preserveLog={preserveLog}
@@ -239,6 +263,7 @@ export function App() {
         onOpenSettings={() => setShowSettings(true)}
         onOpenAbout={() => setShowAbout(true)}
         onRefreshTab={handleRefreshTab}
+        onExportFeedback={handleExportFeedback}
         activeTabId={activeTabId}
       />
 
@@ -294,7 +319,15 @@ export function App() {
           hasPrev={selectedIndex > 0}
           hasNext={selectedIndex >= 0 && selectedIndex < orderedRequests.length - 1}
           onNavigate={navigateDetail}
+          onExportFeedback={handleExportFeedback}
         />
+      )}
+
+      {exportNotice && (
+        <div className="export-toast" role="status" aria-live="polite">
+          <Check size={13} className="export-toast-icon" />
+          <span className="export-toast-text">{exportNotice}</span>
+        </div>
       )}
 
       {showSettings && (

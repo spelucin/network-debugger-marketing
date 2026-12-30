@@ -150,4 +150,47 @@ describe("filterRequests & hasActiveFilters", () => {
       hasActiveFilters({ platform: "all", event: "", query: "", signal: "server_side" })
     ).toBe(true);
   });
+
+  it("filters by gtm and consent signal pills and searches GTM container IDs and consent states", () => {
+    const gtmAndConsentHit: MarketingRequest = {
+      ...req(1, "page_view"),
+      gtm: { method: "stack", containerId: "GTM-K9X2L1" },
+      consent: {
+        protocol: "Google Consent Mode v2",
+        overall: "denied",
+        cookielessPing: true,
+        signals: [
+          { key: "ad_storage", label: "Ad Storage", status: "denied", origin: "default" },
+          {
+            key: "analytics_storage",
+            label: "Analytics Storage",
+            status: "denied",
+            origin: "default",
+          },
+        ],
+        raw: { gcs: "G100", dma: true },
+      },
+    };
+    const directMetaHit: MarketingRequest = {
+      ...req(1, "PageView"),
+      platform: "meta",
+    };
+    const list = [gtmAndConsentHit, directMetaHit];
+
+    expect(
+      filterRequests(list, { platform: "all", event: "", query: "", signal: "gtm" })
+    ).toEqual([gtmAndConsentHit]);
+    expect(
+      filterRequests(list, { platform: "all", event: "", query: "", signal: "consent" })
+    ).toEqual([gtmAndConsentHit]);
+    expect(
+      filterRequests(list, { platform: "all", event: "", query: "GTM-K9X2L1" })
+    ).toEqual([gtmAndConsentHit]);
+    expect(
+      filterRequests(list, { platform: "all", event: "", query: "cookieless" })
+    ).toEqual([gtmAndConsentHit]);
+    expect(
+      filterRequests(list, { platform: "all", event: "", query: "ad_storage:denied" })
+    ).toEqual([gtmAndConsentHit]);
+  });
 });

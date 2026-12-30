@@ -133,8 +133,9 @@ export function AboutOverlay({ onClose }: Props) {
                 load are captured too.
               </li>
               <li>
-                <strong>Export</strong> — download the session as normalized
-                JSON or a CSV table.
+                <strong>Export</strong> — copy a readable Markdown report for
+                humans or a compact self-describing payload for AI agents, or
+                download normalized JSON / CSV files.
               </li>
               <li>
                 <strong>Clear</strong> — wipe all captured requests.

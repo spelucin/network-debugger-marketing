@@ -3,10 +3,14 @@ import { PLATFORM_INFO } from "../../core/types";
 import { bareName } from "../../definitions";
 import { isPurchaseRequest } from "./ecommerce";
 import {
+  getConsentInfo,
   getGatewayInfo,
+  getGtmInfo,
   getServerSideInfo,
+  isConsentRequest,
   isEcommerceRequest,
   isGatewayRequest,
+  isGtmRequest,
   isServerSideRequest,
   type SignalFilter,
 } from "./signals";
@@ -117,6 +121,31 @@ function searchableText(request: MarketingRequest): string {
   if (gtg) {
     parts.push("gtg", "google tag gateway", gtg.host, gtg.pathPrefix);
   }
+  const gtm = getGtmInfo(request);
+  if (gtm) {
+    parts.push("gtm", "google tag manager", gtm.containerId ?? "", gtm.method);
+  }
+  const consent = getConsentInfo(request);
+  if (consent) {
+    parts.push(
+      "consent",
+      "consent mode",
+      consent.protocol,
+      `consent:${consent.overall}`,
+      consent.overall
+    );
+    if (consent.cookielessPing) parts.push("cookieless", "cookieless ping");
+    for (const sig of consent.signals) {
+      parts.push(sig.key, sig.label, `${sig.key}:${sig.status}`);
+    }
+    if (consent.raw?.gcs) parts.push(consent.raw.gcs);
+    if (consent.raw?.gcd) parts.push(consent.raw.gcd);
+    if (consent.raw?.dma) parts.push("dma");
+    if (consent.raw?.ldu) parts.push("ldu", "limited data use");
+    if (consent.raw?.gdprConsent) parts.push("tcf", "gdpr");
+    if (consent.raw?.usPrivacy) parts.push("ccpa", "us_privacy", consent.raw.usPrivacy);
+    if (consent.raw?.gpp) parts.push("gpp");
+  }
   for (const [k, v] of Object.entries(request.queryParams)) {
     parts.push(k, Array.isArray(v) ? v.join(" ") : v);
   }
@@ -137,6 +166,8 @@ export function filterRequests(
     if (filters.platform !== "all" && r.platform !== filters.platform) return false;
     if (signal === "purchase" && !isPurchaseRequest(r)) return false;
     if (signal === "ecommerce" && !isEcommerceRequest(r)) return false;
+    if (signal === "gtm" && !isGtmRequest(r)) return false;
+    if (signal === "consent" && !isConsentRequest(r)) return false;
     if (signal === "server_side" && !isServerSideRequest(r)) return false;
     if (signal === "gtg" && !isGatewayRequest(r)) return false;
     if (filters.event === PURCHASE_EVENT_FILTER) {

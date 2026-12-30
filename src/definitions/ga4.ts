@@ -119,7 +119,11 @@ export const GA4_CONTEXT_DEFINITIONS: ParameterDefinition[] = [
   define("_pn", "Page Number", "The page number within the session.", "context", { type: "number" }),
   define("_pcc", "Predefined Client Counters", "Counters that gtag.js maintains on the client.", "context", { type: "number" }),
   define("_pcp", "Predefined Client Params", "Predefined parameters maintained by gtag.js.", "context", { documentationUrl: docs }),
-  define("gcd", "Consent State", "The Google consent mode state for ad_user_data and ad_personalization.", "context", { documentationUrl: "https://developers.google.com/tag-platform/security/concepts/consent-mode" }),
+  define("gcd", "Google Consent Default/State", "Encoded Consent Mode v2 state across ad_storage, analytics_storage, ad_user_data, and ad_personalization.", "context", { documentationUrl: "https://developers.google.com/tag-platform/security/concepts/consent-mode" }),
+  define("gcs", "Google Consent Status", "Active Consent Mode v1 storage state (G1XY: ad_storage, analytics_storage).", "context", { documentationUrl: "https://developers.google.com/tag-platform/security/concepts/consent-mode" }),
+  define("dma", "Digital Markets Act", "Whether EEA Digital Markets Act consent enforcement applies (1 = enforced).", "context", { documentationUrl: "https://developers.google.com/tag-platform/security/concepts/consent-mode" }),
+  define("dma_cps", "DMA Cross-Platform Services", "Consented Google services under the EU Digital Markets Act.", "context", { documentationUrl: "https://developers.google.com/tag-platform/security/concepts/consent-mode" }),
+  define("npa", "Non-Personalized Ads", "Disables ad personalization for this hit when set to 1.", "context", { documentationUrl: docs }),
   define("ucm", "User Consent Mode", "Raw consent mode signal data.", "context", { documentationUrl: "https://developers.google.com/tag-platform/security/concepts/consent-mode" }),
 ];
 

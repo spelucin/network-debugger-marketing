@@ -7,6 +7,7 @@ import {
   PLATFORM_INFO,
   type CaptureSettings,
   type DecodedEvent,
+  type GtmOriginInfo,
   type MarketingRequest,
   type Parameter,
 } from "../core/types";
@@ -21,11 +22,22 @@ import {
   detectServerSideUrl,
   toServerSideInfo,
 } from "../shared/detection/server-side";
+import { detectGtmFromRequestPayload } from "../shared/detection/gtm-origin";
+import {
+  detectConsentFromRequest,
+  mergePageConsent,
+} from "../shared/detection/consent-mode";
 import { identifySdkScript } from "../shared/detection/script-loads";
 import { classifyBeacon, looksTracked } from "../shared/trackers";
 import { WATCH_URLS } from "../shared/watch-urls";
-import type { BackgroundResponse, PanelToBackgroundMessage } from "../shared/messages";
-import type { MainWorldRequestPayload, MainWorldResource } from "../shared/messages";
+import type {
+  BackgroundResponse,
+  MainWorldGtmInitiator,
+  MainWorldPageConsent,
+  MainWorldRequestPayload,
+  MainWorldResource,
+  PanelToBackgroundMessage,
+} from "../shared/messages";
 import { STORAGE_KEYS } from "../shared/messages";
 import {
   clearStorage,
@@ -126,6 +138,10 @@ function clearTabRequests(tabId: number) {
   requests = requests.filter((r) => r.tabId !== tabId);
   retainedRequestBytes = measureRetainedRequests();
   captureObserver.forgetTab(tabId);
+  tabPageConsent.delete(tabId);
+  for (const key of pendingGtmInitiators.keys()) {
+    if (key.startsWith(`${tabId}|`)) pendingGtmInitiators.delete(key);
+  }
   flushRequests.push(requests);
   void flushRequests.flushNow().catch((error) => {
     console.error("[Network Decoder] request persistence failed:", error);
@@ -158,26 +174,191 @@ async function refreshActiveTab() {
 
 // Dedup window for requests observed by both capture paths (webRequest and
 // page-level hooks fire for the same call within milliseconds).
-const recentCaptures = new Map<string, number>();
+const recentCaptures = new Map<string, { at: number; requestId: string }>();
 const DEDUP_TTL_MS = 2000;
+
+// Short-lived per-tab GTM initiator hints posted by DOM src hooks (<img src>,
+// <script src>) before or shortly after webRequest / PerformanceObserver fires.
+const pendingGtmInitiators = new Map<
+  string,
+  { at: number; gtm: MainWorldGtmInitiator }
+>();
+const INITIATOR_TTL_MS = 5000;
+
+// Per-tab active in-page Consent Mode signals (`gtag`, `uetq`, `clarity`).
+const tabPageConsent = new Map<number, MainWorldPageConsent>();
+
+type EnrichedWebRequestDetails = chrome.webRequest.WebRequestBodyDetails & {
+  __ndGtm?: MainWorldGtmInitiator;
+  __ndPageConsent?: MainWorldPageConsent;
+};
 
 function captureKey(tabId: number, method: string, url: string): string {
   return `${tabId}|${method.toUpperCase()}|${url}`;
 }
 
-function markCaptured(key: string) {
+function initiatorKey(tabId: number, url: string): string {
+  return `${tabId}|${url}`;
+}
+
+function markCaptured(key: string, requestId: string) {
   const now = Date.now();
-  recentCaptures.set(key, now);
+  recentCaptures.set(key, { at: now, requestId });
   if (recentCaptures.size > 1000) {
-    for (const [k, at] of recentCaptures) {
-      if (now - at > DEDUP_TTL_MS) recentCaptures.delete(k);
+    for (const [k, entry] of recentCaptures) {
+      if (now - entry.at > DEDUP_TTL_MS) recentCaptures.delete(k);
     }
   }
 }
 
-function wasRecentlyCaptured(key: string): boolean {
-  const at = recentCaptures.get(key);
-  return at !== undefined && Date.now() - at < DEDUP_TTL_MS;
+function getRecentCaptureId(key: string): string | undefined {
+  const entry = recentCaptures.get(key);
+  if (!entry || Date.now() - entry.at >= DEDUP_TTL_MS) return undefined;
+  return entry.requestId;
+}
+
+function storePendingInitiator(
+  tabId: number,
+  url: string,
+  gtm: MainWorldGtmInitiator
+) {
+  const now = Date.now();
+  pendingGtmInitiators.set(initiatorKey(tabId, url), { at: now, gtm });
+  if (pendingGtmInitiators.size > 500) {
+    for (const [k, entry] of pendingGtmInitiators) {
+      if (now - entry.at > INITIATOR_TTL_MS) pendingGtmInitiators.delete(k);
+    }
+  }
+}
+
+function peekPendingInitiator(
+  tabId: number,
+  url: string
+): MainWorldGtmInitiator | undefined {
+  const entry = pendingGtmInitiators.get(initiatorKey(tabId, url));
+  if (!entry) return undefined;
+  if (Date.now() - entry.at > INITIATOR_TTL_MS) {
+    pendingGtmInitiators.delete(initiatorKey(tabId, url));
+    return undefined;
+  }
+  return entry.gtm;
+}
+
+function mergeTabPageConsent(
+  tabId: number,
+  incoming: MainWorldPageConsent | undefined
+): MainWorldPageConsent | undefined {
+  if (tabId < 0) return incoming;
+  if (!incoming) return tabPageConsent.get(tabId);
+  const current = tabPageConsent.get(tabId) ?? {};
+  const next: MainWorldPageConsent = {
+    ...(current.google || incoming.google
+      ? { google: { ...current.google, ...incoming.google } }
+      : {}),
+    ...(current.clarity || incoming.clarity
+      ? { clarity: { ...current.clarity, ...incoming.clarity } }
+      : {}),
+    ...(current.bing || incoming.bing
+      ? { bing: { ...current.bing, ...incoming.bing } }
+      : {}),
+  };
+  tabPageConsent.set(tabId, next);
+  return next;
+}
+
+function isOwnGtmContainerRequest(marketing: MarketingRequest): boolean {
+  return (
+    marketing.platform === "gtm" &&
+    marketing.eventName !== "Tag Load" &&
+    marketing.eventName !== "Destination Load"
+  );
+}
+
+function applyGtmBackfill(
+  tabId: number,
+  gtm: GtmOriginInfo | undefined
+): GtmOriginInfo | undefined {
+  if (!gtm) return undefined;
+  if (gtm.containerId || tabId < 0) return gtm;
+  const singleId = captureObserver.singleGtmContainerId(tabId);
+  return singleId ? { ...gtm, containerId: singleId } : gtm;
+}
+
+/**
+ * When webRequest beats a main-world message by a few milliseconds, enrich
+ * the already-stored MarketingRequest in place instead of losing call-stack
+ * GTM attribution or in-page Consent Mode signals.
+ */
+function enrichExistingRequest(
+  target: MarketingRequest | undefined,
+  tabId: number,
+  mwGtm?: MainWorldGtmInitiator,
+  pageConsent?: MainWorldPageConsent
+) {
+  if (!target) return;
+  let mutated = false;
+  const prevBytes = estimateRequestStorageBytes(target);
+
+  if (mwGtm && !isOwnGtmContainerRequest(target)) {
+    const candidate = applyGtmBackfill(tabId, {
+      method: mwGtm.method,
+      ...(mwGtm.containerId ? { containerId: mwGtm.containerId } : {}),
+    });
+    if (
+      candidate &&
+      (!target.gtm ||
+        target.gtm.method === "parameter" ||
+        (!target.gtm.containerId && candidate.containerId))
+    ) {
+      const mergedGtm: GtmOriginInfo = {
+        method: candidate.method,
+        ...(candidate.containerId
+          ? { containerId: candidate.containerId }
+          : target.gtm?.containerId
+            ? { containerId: target.gtm.containerId }
+            : {}),
+      };
+      target.gtm = mergedGtm;
+      if (target.decoded) target.decoded.gtm = mergedGtm;
+      mutated = true;
+    }
+  }
+
+  if (pageConsent) {
+    const updatedConsent = mergePageConsent(
+      target.platform,
+      target.eventName,
+      target.consent,
+      pageConsent
+    );
+    if (
+      updatedConsent &&
+      JSON.stringify(updatedConsent) !== JSON.stringify(target.consent)
+    ) {
+      target.consent = updatedConsent;
+      if (target.decoded) target.decoded.consent = updatedConsent;
+      mutated = true;
+    }
+  }
+
+  if (mutated) {
+    const nextBytes = estimateRequestStorageBytes(target);
+    retainedRequestBytes = Math.max(0, retainedRequestBytes - prevBytes + nextBytes);
+    flushRequests.push(requests);
+  }
+}
+
+function findRecentRequestByUrl(
+  tabId: number,
+  url: string
+): MarketingRequest | undefined {
+  const cutoff = Date.now() - INITIATOR_TTL_MS;
+  for (let i = requests.length - 1; i >= 0; i -= 1) {
+    const r = requests[i]!;
+    if (r.timestamp < cutoff) break;
+    if (r.tabId === tabId && r.url === url) return r;
+  }
+  return undefined;
 }
 
 /** Ingest a tracking call reported by the page-level main-world hooks. */
@@ -186,7 +367,18 @@ function ingestMainWorld(
   sender: chrome.runtime.MessageSender | undefined
 ) {
   const tabId = sender?.tab?.id ?? -1;
-  if (wasRecentlyCaptured(captureKey(tabId, payload.method, payload.url))) {
+  const effectivePageConsent = mergeTabPageConsent(tabId, payload.pageConsent);
+  if (payload.gtm && tabId >= 0) {
+    storePendingInitiator(tabId, payload.url, payload.gtm);
+  }
+
+  const key = captureKey(tabId, payload.method, payload.url);
+  const existingId = getRecentCaptureId(key);
+  if (existingId !== undefined) {
+    if (payload.gtm || effectivePageConsent) {
+      const existing = requests.find((r) => r.id === existingId);
+      enrichExistingRequest(existing, tabId, payload.gtm, effectivePageConsent);
+    }
     return;
   }
 
@@ -201,7 +393,9 @@ function ingestMainWorld(
     method: payload.method || "GET",
     type: "xmlhttprequest",
     ...(bytes ? { requestBody: { raw: [{ bytes: bytes.buffer }] } } : {}),
-  } as chrome.webRequest.WebRequestBodyDetails;
+    ...(payload.gtm ? { __ndGtm: payload.gtm } : {}),
+    ...(effectivePageConsent ? { __ndPageConsent: effectivePageConsent } : {}),
+  } as EnrichedWebRequestDetails;
 
   // Same cold-start buffering as the webRequest path.
   if (!ready) {
@@ -212,22 +406,34 @@ function ingestMainWorld(
   processRequest(details);
 }
 
-function processRequest(details: chrome.webRequest.WebRequestBodyDetails) {
+function processRequest(details: EnrichedWebRequestDetails) {
   if (!CAPTURE_TYPES.has(details.type ?? "other")) return;
 
   // Both capture paths (webRequest and page-level hooks) observe the same
   // calls; the first one to record wins and duplicates are dropped for a
-  // short window.
+  // short window (while still allowing late main-world metadata enrichment).
   const dedupKey = captureKey(
     details.tabId,
     details.method ?? "GET",
     details.url
   );
-  if (wasRecentlyCaptured(dedupKey)) return;
-  markCaptured(dedupKey);
+  const existingId = getRecentCaptureId(dedupKey);
+  if (existingId !== undefined) {
+    if (details.__ndGtm || details.__ndPageConsent) {
+      const existing = requests.find((r) => r.id === existingId);
+      enrichExistingRequest(
+        existing,
+        details.tabId,
+        details.__ndGtm,
+        details.__ndPageConsent
+      );
+    }
+    return;
+  }
 
   try {
     const raw = normalizeRequest(details as WebRequestLike);
+    markCaptured(dedupKey, raw.id);
     const parser = resolveParser(raw);
     const gtg = detectGoogleTagGatewayUrl(details.url);
     const gateway = gtg ? toGatewayInfo(gtg) : undefined;
@@ -240,6 +446,20 @@ function processRequest(details: chrome.webRequest.WebRequestBodyDetails) {
 
     if (parser) {
       const decoded = parser.parse(raw);
+      // Record GTM container ID immediately on arrival so downstream hits in the
+      // same page-load burst can backfill the container ID before onCompleted fires.
+      if (
+        decoded.platform === "gtm" &&
+        details.tabId >= 0 &&
+        typeof decoded.meta.projectId === "string" &&
+        /^GTM-/i.test(decoded.meta.projectId)
+      ) {
+        captureObserver.noteScriptId(
+          details.tabId,
+          "gtm",
+          decoded.meta.projectId.toUpperCase()
+        );
+      }
       const effectiveGateway = decoded.gateway ?? gateway;
       const effectiveServerSide = decoded.serverSide ?? detectedServerSide;
       if (effectiveServerSide && details.tabId >= 0) {
@@ -263,6 +483,18 @@ function processRequest(details: chrome.webRequest.WebRequestBodyDetails) {
       const sdk = identifySdkScript(details.url, details.type);
       const beaconPlatform = sdk?.platform ?? classifyBeacon(details.url, raw.bodyText);
       if (sdk) {
+        if (
+          sdk.platform === "gtm" &&
+          details.tabId >= 0 &&
+          sdk.scriptId &&
+          /^GTM-/i.test(sdk.scriptId)
+        ) {
+          captureObserver.noteScriptId(
+            details.tabId,
+            "gtm",
+            sdk.scriptId.toUpperCase()
+          );
+        }
         const contextParameters: Parameter[] = [];
         for (const [key, rawVal] of Object.entries(raw.queryParams)) {
           const vals = Array.isArray(rawVal) ? rawVal : [rawVal];
@@ -333,6 +565,48 @@ function processRequest(details: chrome.webRequest.WebRequestBodyDetails) {
       }
     }
 
+    // Attach GTM origin metadata (excluding GTM's own container loads).
+    if (!isOwnGtmContainerRequest(marketing)) {
+      const mwGtm =
+        details.__ndGtm ??
+        (details.tabId >= 0
+          ? peekPendingInitiator(details.tabId, details.url)
+          : undefined);
+      const rawGtm: GtmOriginInfo | undefined = mwGtm
+        ? {
+            method: mwGtm.method,
+            ...(mwGtm.containerId ? { containerId: mwGtm.containerId } : {}),
+          }
+        : detectGtmFromRequestPayload(details.url, raw.queryParams, raw.bodyText);
+      const effectiveGtm = applyGtmBackfill(details.tabId, rawGtm);
+      if (effectiveGtm) {
+        marketing.gtm = effectiveGtm;
+        if (marketing.decoded) marketing.decoded.gtm = effectiveGtm;
+      }
+    }
+
+    // Attach Consent Mode / privacy framework signals (strictly vendor-scoped).
+    const activePageConsent =
+      details.__ndPageConsent ??
+      (details.tabId >= 0 ? tabPageConsent.get(details.tabId) : undefined);
+    const networkConsent = detectConsentFromRequest(
+      marketing.platform,
+      details.url,
+      raw.queryParams,
+      raw.bodyText,
+      marketing.eventName
+    );
+    const effectiveConsent = mergePageConsent(
+      marketing.platform,
+      marketing.eventName,
+      networkConsent,
+      activePageConsent
+    );
+    if (effectiveConsent) {
+      marketing.consent = effectiveConsent;
+      if (marketing.decoded) marketing.decoded.consent = effectiveConsent;
+    }
+
     requests.push(marketing);
     retainedRequestBytes += estimateRequestStorageBytes(marketing);
     trimRequests();
@@ -378,7 +652,8 @@ function resourceTypeToWebRequestType(
 function captureResource(
   tabId: number,
   url: string,
-  resourceType: string | undefined
+  resourceType: string | undefined,
+  gtm?: MainWorldGtmInitiator
 ) {
   if (!settings.captureEnabled) return;
   const type = resourceTypeToWebRequestType(resourceType);
@@ -387,6 +662,7 @@ function captureResource(
   // assets are never tagging requests (mirrors the observation plane).
   if (STATIC_ASSET_RE.test(url)) return;
   if (!looksTracked(url)) return;
+  if (gtm && tabId >= 0) storePendingInitiator(tabId, url, gtm);
 
   const details = {
     requestId: `rs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -394,7 +670,8 @@ function captureResource(
     url,
     method: "GET",
     type,
-  } as chrome.webRequest.WebRequestBodyDetails;
+    ...(gtm ? { __ndGtm: gtm } : {}),
+  } as EnrichedWebRequestDetails;
 
   if (!ready) {
     pendingRequests.push(details);
@@ -541,17 +818,22 @@ function ingestMainWorldResources(
     const url = resource.url;
     if (typeof url !== "string" || url.length === 0) continue;
     const type = typeof resource.type === "string" ? resource.type : undefined;
+    if (resource.gtm) {
+      storePendingInitiator(tabId, url, resource.gtm);
+      const existing = findRecentRequestByUrl(tabId, url);
+      if (existing) enrichExistingRequest(existing, tabId, resource.gtm);
+    }
     if (!ready) {
       if (pendingObservations.length < PENDING_OBSERVATION_CAP) {
         pendingObservations.push({ tabId, url, resourceType: type });
       }
       // Cold start: park the capture too, so a page loaded while the worker is
       // still hydrating still gets its script/img requests after init().
-      captureResource(tabId, url, type);
+      captureResource(tabId, url, type, resource.gtm);
       continue;
     }
     recordObservation(tabId, url, type);
-    captureResource(tabId, url, type);
+    captureResource(tabId, url, type, resource.gtm);
   }
 }
 
@@ -579,10 +861,29 @@ async function handleMessage(
     case "mainworld-resources":
       if (settings.captureEnabled) ingestMainWorldResources(message.resources, sender);
       return { ok: true, requests };
+    case "mainworld-initiator": {
+      const tabId = sender?.tab?.id ?? -1;
+      if (settings.captureEnabled && tabId >= 0 && message.url) {
+        storePendingInitiator(tabId, message.url, message.gtm);
+        const existing = findRecentRequestByUrl(tabId, message.url);
+        if (existing) enrichExistingRequest(existing, tabId, message.gtm);
+      }
+      return { ok: true, requests };
+    }
+    case "mainworld-consent": {
+      const tabId = sender?.tab?.id ?? -1;
+      if (settings.captureEnabled && tabId >= 0) {
+        mergeTabPageConsent(tabId, message.pageConsent);
+      }
+      return { ok: true, requests };
+    }
     case "clear-capture":
       requests = [];
       retainedRequestBytes = 0;
       captureObserver = new CaptureObserver();
+      recentCaptures.clear();
+      pendingGtmInitiators.clear();
+      tabPageConsent.clear();
       await flushRequests.clearAndRun(clearStorage);
       scheduleBadge(visibleRequests().length);
       return { ok: true, requests };
@@ -640,7 +941,7 @@ const whenReady = new Promise<void>((resolve) => {
 // Web requests that arrived while the worker was still hydrating state are
 // buffered and reprocessed once init() completes, so a short burst of tracking
 // at page load is never dropped before settings are loaded.
-const pendingRequests: chrome.webRequest.WebRequestBodyDetails[] = [];
+const pendingRequests: EnrichedWebRequestDetails[] = [];
 // Navigations that fired while the worker was still hydrating state are
 // replayed once init() completes so a tab reload never leaves stale data.
 const pendingNavClears = new Set<number>();

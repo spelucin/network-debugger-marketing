@@ -2,11 +2,17 @@ import { describe, expect, it } from "vitest";
 import type { MarketingRequest } from "../../core/types";
 import { rawRequest } from "../../test/fixtures";
 import {
+  formatConsentBadgeLabel,
+  formatConsentTitle,
+  formatGtmMethodLabel,
+  formatGtmTitle,
   formatServerSideEndpoint,
   formatServerSideTitle,
   getDeduplicationEventId,
+  isConsentRequest,
   isEcommerceRequest,
   isGatewayRequest,
+  isGtmRequest,
   isServerSideRequest,
 } from "./signals";
 
@@ -112,5 +118,48 @@ describe("signals helpers", () => {
       },
     });
     expect(getDeduplicationEventId(sdkLoad)).toBeUndefined();
+  });
+
+  it("formats GTM origin and Consent Mode badges, titles, and self-suppression", () => {
+    const gtmMeta = buildReq({
+      platform: "meta",
+      eventName: "Purchase",
+      gtm: { method: "stack", containerId: "GTM-N7Q3XK4" },
+    });
+    expect(isGtmRequest(gtmMeta)).toBe(true);
+    expect(formatGtmTitle(gtmMeta.gtm!)).toBe(
+      "Sent via Google Tag Manager · GTM-N7Q3XK4"
+    );
+    expect(formatGtmMethodLabel("sdk")).toBe("GTM-loaded SDK");
+
+    // GTM's own Container Load row is not badged as a downstream GTM request
+    const gtmOwn = buildReq({
+      platform: "gtm",
+      eventName: "Container Load",
+      gtm: { method: "parameter", containerId: "GTM-N7Q3XK4" },
+    });
+    expect(isGtmRequest(gtmOwn)).toBe(false);
+
+    const consentReq = buildReq({
+      platform: "ga4",
+      eventName: "page_view",
+      consent: {
+        protocol: "Google Consent Mode v2",
+        overall: "partial",
+        cookielessPing: true,
+        signals: [
+          { key: "ad_storage", label: "Ad Storage", status: "denied", origin: "default" },
+          {
+            key: "analytics_storage",
+            label: "Analytics Storage",
+            status: "granted",
+            origin: "updated",
+          },
+        ],
+      },
+    });
+    expect(isConsentRequest(consentReq)).toBe(true);
+    expect(formatConsentBadgeLabel(consentReq.consent!)).toBe("Consent ◐");
+    expect(formatConsentTitle(consentReq.consent!)).toContain("cookieless ping");
   });
 });

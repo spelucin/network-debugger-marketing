@@ -6,9 +6,14 @@ import { formatMoney, formatTimeShort, truncateMiddle } from "../../core/url";
 import { groupByPlatform, requestId } from "../lib/filters";
 import { isPurchaseRequest } from "../lib/ecommerce";
 import {
+  formatConsentBadgeLabel,
+  formatConsentTitle,
+  formatGtmTitle,
   formatServerSideEndpoint,
   formatServerSideTitle,
+  getConsentInfo,
   getGatewayInfo,
+  getGtmInfo,
   getServerSideInfo,
 } from "../lib/signals";
 import { PlatformIcon } from "./PlatformIcon";
@@ -53,6 +58,8 @@ function Row({
   const isPurchase = isPurchaseRequest(request);
   const serverSide = getServerSideInfo(request);
   const gateway = getGatewayInfo(request);
+  const gtm = getGtmInfo(request);
+  const consent = getConsentInfo(request);
   const itemCountOnly =
     !value && (request.decoded?.ecommerce?.items.length ?? 0) > 0
       ? request.decoded!.ecommerce!.items.length
@@ -97,6 +104,19 @@ function Row({
                 </>
               )}
             </>
+          )}
+          {gtm && (
+            <span className="signal-chip gtm" title={formatGtmTitle(gtm)}>
+              GTM
+            </span>
+          )}
+          {consent && (
+            <span
+              className={`signal-chip consent-${consent.overall}`}
+              title={formatConsentTitle(consent)}
+            >
+              {formatConsentBadgeLabel(consent)}
+            </span>
           )}
           {serverSide && (
             <span

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   ArrowLeft,
+  Blocks,
   ChevronDown,
   ChevronUp,
   FileSearch,
@@ -9,19 +10,22 @@ import {
   Waypoints,
 } from "lucide-react";
 import type {
+  ConsentInfo,
   GatewayInfo,
+  GtmOriginInfo,
   MarketingRequest,
   Platform,
   ServerSideInfo,
 } from "../../core/types";
 import { PLATFORM_INFO } from "../../core/types";
-import { bareName } from "../../definitions";
 import { compactUrl, formatTime } from "../../core/url";
 import { PlatformIcon, platformDotColor } from "./PlatformIcon";
 import { ParamSection } from "./ParamSection";
 import { EcommerceSection } from "./EcommerceSection";
+import { ConsentSection } from "./ConsentSection";
 import { RawSection } from "./RawSection";
 import { CopyButton } from "./CopyButton";
+import { ExportMenu } from "./ExportMenu";
 import { Segmented } from "./Segmented";
 import {
   filterRedundantEcommerceParams,
@@ -29,10 +33,16 @@ import {
   isPurchaseRequest,
 } from "../lib/ecommerce";
 import {
+  formatConsentBadgeLabel,
+  formatConsentTitle,
+  formatGtmMethodLabel,
+  formatGtmTitle,
   formatServerSideEndpoint,
   formatServerSideTitle,
+  getConsentInfo,
   getDeduplicationEventId,
   getGatewayInfo,
+  getGtmInfo,
   getServerSideInfo,
 } from "../lib/signals";
 
@@ -42,6 +52,7 @@ interface Props {
   hasPrev?: boolean;
   hasNext?: boolean;
   onNavigate?: (delta: -1 | 1) => void;
+  onExportFeedback?: (message: string) => void;
 }
 
 export function Detail({
@@ -50,30 +61,17 @@ export function Detail({
   hasPrev = false,
   hasNext = false,
   onNavigate,
+  onExportFeedback,
 }: Props) {
   const [mode, setMode] = useState<"decoded" | "raw">("decoded");
   const decoded = request.decoded;
   const gateway = getGatewayInfo(request);
   const serverSide = getServerSideInfo(request);
+  const gtm = getGtmInfo(request);
+  const consent = getConsentInfo(request);
   const isPurchase = isPurchaseRequest(request);
   const dedupEventId = getDeduplicationEventId(request);
   const info = PLATFORM_INFO[request.platform];
-
-  const copyParams = () => {
-    if (!decoded) return "";
-    const lines: string[] = [];
-    for (const p of [
-      ...decoded.standardParameters,
-      ...decoded.customParameters,
-      ...decoded.contextParameters,
-    ]) {
-      lines.push(`${bareName(decoded.platform, p.key)}: ${formatValue(p.value)}`);
-    }
-    if (decoded.ecommerce?.items.length) {
-      lines.push(`items: ${decoded.ecommerce.items.length}`);
-    }
-    return lines.join("\n");
-  };
 
   return (
     <div className="detail">
@@ -97,6 +95,19 @@ export function Detail({
             </span>
             {isPurchase && (
               <span className="signal-chip purchase">Purchase</span>
+            )}
+            {gtm && (
+              <span className="signal-chip gtm" title={formatGtmTitle(gtm)}>
+                GTM
+              </span>
+            )}
+            {consent && (
+              <span
+                className={`signal-chip consent-${consent.overall}`}
+                title={formatConsentTitle(consent)}
+              >
+                {formatConsentBadgeLabel(consent)}
+              </span>
             )}
             {serverSide && (
               <span
@@ -156,25 +167,26 @@ export function Detail({
           ]}
           onChange={setMode}
         />
-        {decoded && (
-          <CopyButton
-            getText={copyParams}
-            label="Copy decoded parameters"
-            className="toolbar-copy"
-          />
-        )}
+        <ExportMenu
+          requests={[request]}
+          scope="single"
+          variant="toolbar"
+          onFeedback={onExportFeedback}
+        />
       </div>
 
       <div className="detail-body">
         {mode === "raw" || !decoded ? (
           <>
-            {(serverSide || gateway) && (
+            {(serverSide || gateway || gtm || consent) && (
               <div className="detail-raw-routing">
                 <DetailMetaCard
                   platform={request.platform}
                   serverSide={serverSide}
                   gateway={gateway}
+                  gtm={gtm}
                 />
+                {consent && <ConsentSection consent={consent} />}
               </div>
             )}
             <RawSection request={request} />
@@ -185,6 +197,8 @@ export function Detail({
             isPurchase={isPurchase}
             serverSide={serverSide}
             gateway={gateway}
+            gtm={gtm}
+            consent={consent}
             dedupEventId={dedupEventId}
           />
         )}
@@ -199,6 +213,7 @@ function DetailMetaCard({
   entityId,
   serverSide,
   gateway,
+  gtm,
   dedupEventId,
 }: {
   platform: Platform;
@@ -206,9 +221,10 @@ function DetailMetaCard({
   entityId?: string;
   serverSide?: ServerSideInfo;
   gateway?: GatewayInfo;
+  gtm?: GtmOriginInfo;
   dedupEventId?: string;
 }) {
-  if (!entityId && !serverSide && !gateway && !dedupEventId) return null;
+  if (!entityId && !serverSide && !gateway && !gtm && !dedupEventId) return null;
 
   return (
     <div className="detail-meta-card">
@@ -265,6 +281,33 @@ function DetailMetaCard({
         </div>
       )}
 
+      {gtm && (
+        <div className="meta-card-row">
+          <Blocks size={14} className="meta-row-icon gtm" />
+          <div className="meta-card-body">
+            <div className="meta-card-label-row">
+              <span className="meta-card-label">Sent via Google Tag Manager</span>
+              <span className="signal-chip gtm">GTM</span>
+              <span className="meta-card-hint">
+                {formatGtmMethodLabel(gtm.method)}
+              </span>
+            </div>
+            {gtm.containerId && (
+              <div className="meta-card-val-row">
+                <span className="meta-row-endpoint value-mono">
+                  {gtm.containerId}
+                </span>
+                <CopyButton
+                  getText={() => gtm.containerId!}
+                  label="Copy GTM container ID"
+                  className="meta-card-copy"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {dedupEventId && (
         <div className="meta-card-row">
           <Link2 size={14} className="meta-row-icon dedup" />
@@ -297,12 +340,16 @@ function DetailDecoded({
   isPurchase,
   serverSide,
   gateway,
+  gtm,
+  consent,
   dedupEventId,
 }: {
   request: MarketingRequest;
   isPurchase: boolean;
   serverSide?: ServerSideInfo;
   gateway?: GatewayInfo;
+  gtm?: GtmOriginInfo;
+  consent?: ConsentInfo;
   dedupEventId?: string;
 }) {
   const decoded = request.decoded!;
@@ -360,8 +407,11 @@ function DetailDecoded({
         entityId={entityId}
         serverSide={serverSide}
         gateway={gateway}
+        gtm={gtm}
         dedupEventId={dedupEventId}
       />
+
+      {consent && <ConsentSection consent={consent} />}
 
       {showEcommerce && decoded.ecommerce && (
         <EcommerceSection data={decoded.ecommerce} isPurchase={isPurchase} />
@@ -371,10 +421,4 @@ function DetailDecoded({
       <ParamSection title="Custom parameters" params={customParams} />
     </div>
   );
-}
-
-function formatValue(value: unknown): string {
-  if (value === undefined || value === null) return "";
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
 }

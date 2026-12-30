@@ -99,6 +99,16 @@ export class CaptureObserver {
     this.serverSides.set(tabId, serverSide);
   }
 
+  /** Return the GTM container ID for `tabId` when exactly one `GTM-…` container
+   * has been observed on the tab (avoids guessing when multiple containers exist). */
+  singleGtmContainerId(tabId: number | undefined): string | undefined {
+    if (tabId === undefined || tabId < 0) return undefined;
+    const ids = this.presence.get(tabId)?.get("gtm")?.scriptIds;
+    if (!ids || ids.size === 0) return undefined;
+    const gtmIds = [...ids].filter((id) => /^GTM-/i.test(id));
+    return gtmIds.length === 1 ? gtmIds[0] : undefined;
+  }
+
   snapshot(tabId: number | undefined): CaptureStats {
     if (tabId === undefined) return EMPTY_CAPTURE_STATS;
 

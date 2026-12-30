@@ -570,7 +570,11 @@ try {
         mobile: false,
       });
       await panel.waitForTimeout(220);
-      await panel.locator("#root").screenshot({ path: outPath });
+      const { data } = await cdp.send("Page.captureScreenshot", {
+        format: "png",
+        clip: { x: 0, y: 0, width: PANEL_WIDTH, height: 712, scale: 1 },
+      });
+      fs.writeFileSync(outPath, Buffer.from(data, "base64"));
     } finally {
       await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
       await cdp.detach().catch(() => {});
